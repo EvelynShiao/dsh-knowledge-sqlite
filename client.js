@@ -435,6 +435,7 @@ window.__ModuleLoader__.load({
       promptDesc: '这些说明会直接展示给 AI。保存在 knowledge.sqlite 的 knowledge_settings 表中，随 dsh-sync 的 knowledge 组同步；不修改插件源码。留空工具描述则使用通用默认。',
       promptEnabled: '在系统提示中附带自定义资料说明',
       promptSearch: '知识条目工具描述',
+      promptMemory: '长期记忆工具描述',
       promptArchives: '对话档案工具描述',
       promptCustom: '自定义资料说明（可选）',
       promptSave: '保存说明',
@@ -541,6 +542,7 @@ window.__ModuleLoader__.load({
       promptDesc: 'Shown to AI. Stored in knowledge_settings inside knowledge.sqlite and synced by dsh-sync; never changes plugin source. Empty tool descriptions use generic defaults.',
       promptEnabled: 'Append custom collection guidance to the system prompt',
       promptSearch: 'Knowledge entry tool description',
+      promptMemory: 'Long-term memory tool description',
       promptArchives: 'Conversation archive tool description',
       promptCustom: 'Custom collection guidance (optional)',
       promptSave: 'Save guidance',
@@ -926,8 +928,12 @@ window.__ModuleLoader__.load({
           t('promptEnabled')),
         /* 「知识条目」工具（knowledge_search）由本插件自身注册（lib/tools.js），不依赖 session-kit——
            因此不随 skEnabled 隐藏，只在字段下留一行说明，纠正「它属于记忆侧」的直觉误解。 */
+        h('div', { style: { fontSize: 12, fontWeight: 600, opacity: 0.85, marginTop: 4 } }, '第一层 · 长期记忆（memory_*）'),
+        field('memoryDescription', t('promptMemory'), 3),
+        h('div', { style: { fontSize: 12, fontWeight: 600, opacity: 0.85, marginTop: 4 } }, '第二层 · 知识条目（knowledge_*）'),
         field('searchDescription', t('promptSearch'), 4),
         h('div', { style: styles.note }, t('promptSearchNote')),
+        h('div', { style: { fontSize: 12, fontWeight: 600, opacity: 0.85, marginTop: 4 } }, '第三层 · 对话档案（archives_search）'),
         field('archivesDescription', t('promptArchives'), 4),
         field('customText', t('promptCustom'), 5),
         h('div', null, h('button', { onClick: () => void save(), disabled: busy || value === null, style: styles.btn }, t('promptSave'))),
