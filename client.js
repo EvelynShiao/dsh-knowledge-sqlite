@@ -347,7 +347,19 @@ window.__ModuleLoader__.load({
       memSrcRecall: '自动召回',
       memSrcGuide: '记忆使用指引',
       memSrcFirstTurn: '对话自动匹配项目',
-      memSrcRequest: '「记住」提示行',      memTitle: '第一层 · 长期记忆管理',
+      memSrcRequest: '「记住」提示行',
+      memRecallTitle: '召回设置（每轮注入）',
+      memRecallHint: '默认档=20 条、四段 5/5/5/5；排除临时档=不注入临时记忆。自定义受后端校验：总条数 8~20、第一段 3~5、第二三段各 0~5、第四段自动补足（≥3）。',
+      memRecallDefault: '默认',
+      memRecallExcludeTemp: '排除临时记忆',
+      memRecallCustom: '自定义',
+      memRecallMax: '总条数',
+      memRecallSeg1: '段1 底色',
+      memRecallSeg2: '段2 临时',
+      memRecallSeg3: '段3 混合',
+      memRecallSeg4: '段4 兜底（自动）',
+      memRecallApply: '应用',
+      memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
       memSearchPlaceholder: '搜索正文或标签…',
@@ -485,7 +497,19 @@ window.__ModuleLoader__.load({
       memSrcRecall: 'Auto recall',
       memSrcGuide: 'Usage guide',
       memSrcFirstTurn: 'Auto-match project',
-      memSrcRequest: '"Remember" hint',      memTitle: 'Layer 1 · Long-term memory',
+      memSrcRequest: '"Remember" hint',
+      memRecallTitle: 'Recall settings (per turn)',
+      memRecallHint: 'Default = 20 items, 5/5/5/5 across four segments; Exclude-temporary skips ephemeral memories. Custom is validated server-side: total 8-20, segment1 3-5, segment2/3 0-5, segment4 auto-filled (>=3).',
+      memRecallDefault: 'Default',
+      memRecallExcludeTemp: 'Exclude temporary',
+      memRecallCustom: 'Custom',
+      memRecallMax: 'Total',
+      memRecallSeg1: 'Seg1 base',
+      memRecallSeg2: 'Seg2 temp',
+      memRecallSeg3: 'Seg3 mixed',
+      memRecallSeg4: 'Seg4 fallback (auto)',
+      memRecallApply: 'Apply',
+      memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
       memSearchPlaceholder: 'Search text or tags…',
@@ -1033,6 +1057,7 @@ window.__ModuleLoader__.load({
       const [editText, setEditText] = useState('')
       const [showInactive, setShowInactive] = useState(false)
       const [sources, setSources] = useState(null)
+      const [rsEdit, setRsEdit] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -1060,6 +1085,17 @@ window.__ModuleLoader__.load({
       const act = async (tag, body) => {
         setBusy(tag); setErr('')
         try { await memoryCall(body); await load() }
+        catch (e) { setErr(String(e?.message ?? e)) }
+        finally { setBusy('') }
+      }
+
+      /* 召回设置（2026-12-11 从 SK 搬入）：控制每轮注入多少条、四段各占几席。
+         后端校验（normalizeRecallSettings）：maxItems 8~20；segment1 3~5；segment2/3 各 0~5；
+         segment4 = maxItems-1-2-3 必须 >= 3；maxItems<=15 时 segment2 强制归零、<=10 时 segment3 归零。
+         UI 只提交 mode/maxItems/segments，segment4 由后端算，这里仅展示。 */
+      const saveRecall = async (next) => {
+        setBusy('recall'); setErr('')
+        try { await memoryCall({ action: 'set-recall-settings', recallSettings: next }); await load(); setRsEdit(null) }
         catch (e) { setErr(String(e?.message ?? e)) }
         finally { setBusy('') }
       }
@@ -1170,6 +1206,65 @@ window.__ModuleLoader__.load({
                   t(labelKey)))))
           : null,
         err !== '' ? h('div', { style: styles.err }, err) : null,
+        /* 召回设置小节：mode 下拉即时生效；custom 数值本地编辑 + 应用按钮提交 */
+        (() => {
+          const rs = rsEdit ?? snap?.recallSettings ?? { mode: 'default' }
+          const segs = rs.segments ?? {}
+          const maxItems = Number(rs.maxItems) || 20
+          const s1 = Number(segs.segment1) || 5
+          const s2 = Number(segs.segment2) || 0
+          const s3 = Number(segs.segment3) || 0
+          const s4 = maxItems - s1 - s2 - s3
+          const num = (label, value, min, max, key) => h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 12 } },
+            label,
+            h('input', {
+              type: 'number', min, max, value: rsEdit === null ? value : (rsEdit[key] ?? value),
+              disabled: busy !== '',
+              style: { ...styles.input, width: 64 },
+              onChange: (e) => {
+                const v = Number(e.target.value)
+                setRsEdit({ ...(rsEdit ?? { mode: 'custom', maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } }), [key]: v })
+              },
+            }))
+          return h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
+            h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memRecallTitle')),
+            h('div', { style: styles.note }, t('memRecallHint')),
+            h('div', { style: cell },
+              h('select', {
+                value: rs.mode ?? 'default', disabled: busy !== '', style: styles.input,
+                onChange: (e) => {
+                  const mode = e.target.value
+                  if (mode === 'custom') setRsEdit({ mode, maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } })
+                  else { setRsEdit(null); void saveRecall({ mode }) }
+                },
+              },
+                h('option', { value: 'default' }, t('memRecallDefault')),
+                h('option', { value: 'exclude-temporary' }, t('memRecallExcludeTemp')),
+                h('option', { value: 'custom' }, t('memRecallCustom'))),
+              (rs.mode === 'custom' || rsEdit !== null)
+                ? h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' } },
+                    num(t('memRecallMax'), maxItems, 8, 20, 'maxItems'),
+                    num(t('memRecallSeg1'), s1, 3, 5, 'seg1'),
+                    num(t('memRecallSeg2'), s2, 0, 5, 'seg2'),
+                    num(t('memRecallSeg3'), s3, 0, 5, 'seg3'),
+                    h('span', { style: styles.note }, t('memRecallSeg4') + ': ' + (Number.isFinite(s4) ? s4 : '-')),
+                    h('button', {
+                      style: styles.btn, disabled: busy !== '' || rsEdit === null,
+                      onClick: () => {
+                        const e2 = rsEdit ?? {}
+                        void saveRecall({
+                          mode: 'custom',
+                          maxItems: Number(e2.maxItems ?? maxItems),
+                          segments: {
+                            segment1: Number(e2.seg1 ?? s1),
+                            segment2: Number(e2.seg2 ?? s2),
+                            segment3: Number(e2.seg3 ?? s3),
+                          },
+                        })
+                      },
+                    }, t('memRecallApply')))
+                : h('span', { style: styles.note }, t('memRecallMax') + ': ' + maxItems)))
+        })(),
         h('div', { style: cell },
           h('select', {
             value: dirFilter, onChange: (e) => setDirFilter(e.target.value), style: styles.input,
@@ -1238,6 +1333,7 @@ window.__ModuleLoader__.load({
     return module.exports
   }
 })
+
 
 
 
