@@ -662,7 +662,9 @@ window.__ModuleLoader__.load({
     })()
     // session-kit 记忆库健康路由（统一体检 A 段，跨插件同源调用；子路径部署同款兼容）。
     const memoryHealthPath = (() => {
-      try { return new URL('dsh-session-kit/memory/health', document.baseURI).pathname } catch { return '/dsh-session-kit/memory/health' }
+      /* 2026-12-11 拆库回归修复：SK 的 /memory/health 读的是它自己的库（拆库后 memories 表已空），
+              体检第一层会显示 0 条。改指本插件 memory-layer 的 healthSnapshot（memory.sqlite 真身）。 */
+      try { return new URL('api/knowledge-sqlite/memory-health', document.baseURI).pathname } catch { return '/api/knowledge-sqlite/memory-health' }
     })()
     const fetchJson = async (path, opts = {}) => {
       const res = await fetch(apiBase + path, { headers: { 'content-type': 'application/json' }, ...opts })
