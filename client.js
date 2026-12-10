@@ -413,6 +413,13 @@ window.__ModuleLoader__.load({
       memMergeTitle: '已选 {n} 条',
       memMergeToFirst: '合并到第一条（其余停用）',
       memMergeClear: '取消选择',
+      memCardMemory: '第一层 · 长期记忆',
+      memCardVec: '向量语义检索',
+      memCardModel: '模型设置',
+      memCardPrompt: '提示词',
+      memCardHealth: '三层知识体检',
+      memListTitle: '记忆列表',
+      memListSummary: '共 {n} 条',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -617,6 +624,13 @@ window.__ModuleLoader__.load({
       memMergeTitle: '{n} selected',
       memMergeToFirst: 'Merge into the first one (others stopped)',
       memMergeClear: 'Clear selection',
+      memCardMemory: 'Layer 1 · Long-term memory',
+      memCardVec: 'Vector search',
+      memCardModel: 'Model settings',
+      memCardPrompt: 'Prompts',
+      memCardHealth: 'Three-layer health check',
+      memListTitle: 'Memory list',
+      memListSummary: '{n} items',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1154,6 +1168,26 @@ window.__ModuleLoader__.load({
       return data?.value ?? data
     }
 
+    /* 卡片级折叠（2026-12-11）：学 SK 弹窗的交互——三角在左、整行可点、收起时显示摘要。
+       默认展开状态由调用方传 defaultOpen；状态只存组件内（不落盘，避免多端不一致）。 */
+    function Collapsible(props) {
+      const { title, summary, defaultOpen, children } = props
+      const [open, setOpen] = React.useState(defaultOpen === true)
+      const head = {
+        display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px',
+        cursor: 'pointer', fontSize: 13, fontWeight: 600, borderRadius: 10,
+        border: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
+        borderLeft: '3px solid color-mix(in srgb, currentColor 26%, transparent)',
+        userSelect: 'none',
+      }
+      return h('div', { style: { display: 'grid', gap: open ? 12 : 0 } },
+        h('div', { style: head, onClick: () => setOpen(!open) },
+          h('span', { style: { opacity: 0.55, width: 12, display: 'inline-block', transition: 'transform .12s', transform: open ? 'rotate(90deg)' : 'none' } }, '▸'),
+          h('span', { style: { flex: '1 1 auto' } }, title),
+          !open && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
+        open ? h('div', { style: { paddingLeft: 2 } }, children) : null)
+    }
+
     function MemoryCard() {
       /* memCardV2：布局按 SK 弹窗的信息层次重排 —— 默认只显示「搜索 + 列表」，
          配置项（新建/项目/标签/注入源/召回设置）全部收进折叠面板。 */
@@ -1164,7 +1198,7 @@ window.__ModuleLoader__.load({
       const [dirFilter, setDirFilter] = useState('')
       const [showInactive, setShowInactive] = useState(false)
       const [sources, setSources] = useState(null)
-      const [openPanel, setOpenPanel] = useState('')
+      const [openPanel, setOpenPanel] = useState('list')
       const [draft, setDraft] = useState('')
       const [draftDir, setDraftDir] = useState('')
       const [draftTags, setDraftTags] = useState('')
@@ -1257,10 +1291,11 @@ window.__ModuleLoader__.load({
       const panelHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, borderLeft: '3px solid color-mix(in srgb, currentColor 22%, transparent)' }
       const panelBody = { display: 'grid', gap: 8, padding: 12 }
 
-      const Panel = (key, title, children) => h('div', { key, style: panel },
+      const Panel = (key, title, children, summary) => h('div', { key, style: panel },
         h('div', { style: panelHead, onClick: () => setOpenPanel(openPanel === key ? '' : key) },
-          h('span', { style: { transform: openPanel === key ? 'rotate(90deg)' : 'none', transition: 'transform .12s', display: 'inline-block' } }, '▸'),
-          title),
+          h('span', { style: { opacity: 0.55, width: 12, display: 'inline-block', transform: openPanel === key ? 'rotate(90deg)' : 'none', transition: 'transform .12s' } }, '▸'),
+          h('span', { style: { flex: '1 1 auto' } }, title),
+          openPanel !== key && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
         openPanel === key ? h('div', { style: panelBody }, children) : null)
 
       /* 记忆卡片 */
@@ -1703,9 +1738,10 @@ window.__ModuleLoader__.load({
             h('input', { type: 'checkbox', checked: showInactive, onChange: (e) => setShowInactive(e.target.checked) }),
             t('memShowInactive')),
           h('button', { style: btnSm, disabled: busy !== '', onClick: () => void load() }, t('memRefresh'))),
-        list.length === 0
-          ? h('div', { style: { ...styles.note, padding: '18px 0', textAlign: 'center' } }, t('memEmpty'))
-          : h('div', { style: { display: 'grid', gap: 8 } }, pageList.map(rowOf)),
+        Panel('list', t('memListTitle'), h('div', { style: { display: 'grid', gap: 8 } },
+          list.length === 0
+            ? h('div', { style: { ...styles.note, padding: '18px 0', textAlign: 'center' } }, t('memEmpty'))
+            : pageList.map(rowOf)), t('memListSummary').replace('{n}', String(list.length))),
         selected.length > 0
           ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, padding: 8, borderRadius: 8, background: 'color-mix(in srgb, currentColor 6%, transparent)' } },
               h('span', null, t('memMergeTitle').replace('{n}', String(selected.length))),
@@ -1742,9 +1778,9 @@ window.__ModuleLoader__.load({
               }))
           : null,
         h('div', { style: { display: 'grid', gap: 8 } },
-          Panel('new', t('memNew'), newPanel),
-          Panel('dirs', t('memDirsTitle'), dirsPanel),
-          Panel('tags', t('memTagsTitle'), tagsPanel),
+          Panel('new', t('memNew'), newPanel, null),
+          Panel('dirs', t('memDirsTitle'), dirsPanel, String(dirs.length) + ' 个'),
+          Panel('tags', t('memTagsTitle'), tagsPanel, String(tags.length) + ' 个'),
           Panel('sources', t('memSourcesTitle'), srcPanel),
           Panel('recall', t('memRecallTitle'), recallPanel),
           Panel('adv', t('memAdvTitle'), advPanel),
@@ -1775,7 +1811,12 @@ window.__ModuleLoader__.load({
         order: 36,
         locale: NS,
         label: () => t('label'),
-      }, () => h(ModelContext.Provider, { value: applyCtx }, h('div', { style: { display: 'grid', gap: 28 } }, h(VecCard), h(MemoryCard), h(ModelCard), h(PromptCard), h(HealthCard)))))
+      }, () => h(ModelContext.Provider, { value: applyCtx }, h('div', { style: { display: 'grid', gap: 10 } },
+        h(Collapsible, { title: t('memCardMemory'), defaultOpen: true }, h(MemoryCard)),
+        h(Collapsible, { title: t('memCardVec') }, h(VecCard)),
+        h(Collapsible, { title: t('memCardModel') }, h(ModelCard)),
+        h(Collapsible, { title: t('memCardPrompt') }, h(PromptCard)),
+        h(Collapsible, { title: t('memCardHealth') }, h(HealthCard))))))
     }
     exports.apply = apply
     // shell 的 ModuleLoader 按本 bundle 导出的 inject 给 apply 的 ctx 挂服务（OFM/webin 同款）；
@@ -1784,6 +1825,7 @@ window.__ModuleLoader__.load({
     return module.exports
   }
 })
+
 
 
 
