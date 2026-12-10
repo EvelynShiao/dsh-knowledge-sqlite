@@ -342,7 +342,12 @@ window.__ModuleLoader__.load({
 
     const zh = {
       label: '知识库',
-      memTitle: '第一层 · 长期记忆管理',
+      memSourcesTitle: '注入源开关（每轮自动注入）',
+      memSourcesHint: '关掉「自动召回」就等于每轮不注入任何记忆，只能手动 memory_search。改完立即生效，无需重启。',
+      memSrcRecall: '自动召回',
+      memSrcGuide: '记忆使用指引',
+      memSrcFirstTurn: '对话自动匹配项目',
+      memSrcRequest: '「记住」提示行',      memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
       memSearchPlaceholder: '搜索正文或标签…',
@@ -475,7 +480,12 @@ window.__ModuleLoader__.load({
     }
     const en = {
       label: 'Knowledge base',
-      memTitle: 'Layer 1 · Long-term memory',
+      memSourcesTitle: 'Injection sources (per turn)',
+      memSourcesHint: 'Turning off auto-recall means no memory is injected each turn — only manual memory_search. Takes effect immediately.',
+      memSrcRecall: 'Auto recall',
+      memSrcGuide: 'Usage guide',
+      memSrcFirstTurn: 'Auto-match project',
+      memSrcRequest: '"Remember" hint',      memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
       memSearchPlaceholder: 'Search text or tags…',
@@ -1022,9 +1032,16 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState('')
       const [editText, setEditText] = useState('')
       const [showInactive, setShowInactive] = useState(false)
+      const [sources, setSources] = useState(null)
 
       const load = useCallback(async () => {
-        try { setSnap(await memoryCall({ action: 'snapshot' })); setErr('') }
+        try {
+          setSnap(await memoryCall({ action: 'snapshot' }))
+          const r = await fetch('/dsh-session-kit/injection-sources')
+          const d = await r.json().catch(() => ({}))
+          if (d?.ok) setSources(d.value)
+          setErr('')
+        }
         catch (e) { setErr(String(e?.message ?? e)) }
       }, [])
       useEffect(() => { void load() }, [load])
@@ -1120,6 +1137,38 @@ window.__ModuleLoader__.load({
       return h('div', { style: { display: 'grid', gap: 12 } },
         h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
         h('div', { style: styles.note }, t('memDesc')),
+        /* 注入源开关（2026-12-11 从 SK 搬入）：这四个直接决定每轮是否自动注入记忆。
+           走 SK 现有的 /dsh-session-kit/injection-sources（值存在 memory.sqlite 的
+           memory_settings.injectionSources，knowledge 的记忆层每次 pre-step 现读）。
+           服务端路由后续也迁到本插件时，这里只改 URL，不动 UI。 */
+        sources !== null
+          ? h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
+              h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memSourcesTitle')),
+              h('div', { style: styles.note }, t('memSourcesHint')),
+              h('div', { style: { display: 'flex', gap: 16, flexWrap: 'wrap' } },
+                [
+                  ['recall', 'memSrcRecall'],
+                  ['memoryGuide', 'memSrcGuide'],
+                  ['firstTurnMatch', 'memSrcFirstTurn'],
+                  ['memoryRequest', 'memSrcRequest'],
+                ].map(([key, labelKey]) => h('label', { key, style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' } },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: sources[key] === true,
+                    disabled: busy !== '',
+                    onChange: (e) => {
+                      const value = e.target.checked
+                      setBusy('src')
+                      fetch('/dsh-session-kit/injection-sources', {
+                        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: value }),
+                      }).then((r) => r.json().catch(() => ({})))
+                        .then((d) => { if (d?.ok) setSources(d.value); else setErr(d?.error ?? 'failed') })
+                        .catch((err) => setErr(String(err?.message ?? err)))
+                        .finally(() => setBusy(''))
+                    },
+                  }),
+                  t(labelKey)))))
+          : null,
         err !== '' ? h('div', { style: styles.err }, err) : null,
         h('div', { style: cell },
           h('select', {
@@ -1189,5 +1238,7 @@ window.__ModuleLoader__.load({
     return module.exports
   }
 })
+
+
 
 
