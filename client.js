@@ -1057,23 +1057,26 @@ window.__ModuleLoader__.load({
     }
 
     function MemoryCard() {
+      /* memCardV2：布局按 SK 弹窗的信息层次重排 —— 默认只显示「搜索 + 列表」，
+         配置项（新建/项目/标签/注入源/召回设置）全部收进折叠面板。 */
       const [snap, setSnap] = useState(null)
       const [busy, setBusy] = useState('')
       const [err, setErr] = useState('')
-      const [dirFilter, setDirFilter] = useState('')
       const [q, setQ] = useState('')
+      const [dirFilter, setDirFilter] = useState('')
+      const [showInactive, setShowInactive] = useState(false)
+      const [sources, setSources] = useState(null)
+      const [openPanel, setOpenPanel] = useState('')
       const [draft, setDraft] = useState('')
       const [draftDir, setDraftDir] = useState('')
       const [draftTags, setDraftTags] = useState('')
       const [editing, setEditing] = useState('')
       const [editText, setEditText] = useState('')
-      const [showInactive, setShowInactive] = useState(false)
-      const [sources, setSources] = useState(null)
-      const [rsEdit, setRsEdit] = useState(null)
       const [newDirName, setNewDirName] = useState('')
       const [dirEditing, setDirEditing] = useState('')
       const [dirEditName, setDirEditName] = useState('')
       const [newTagName, setNewTagName] = useState('')
+      const [rsEdit, setRsEdit] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -1082,21 +1085,9 @@ window.__ModuleLoader__.load({
           const d = await r.json().catch(() => ({}))
           if (d?.ok) setSources(d.value)
           setErr('')
-        }
-        catch (e) { setErr(String(e?.message ?? e)) }
+        } catch (e) { setErr(String(e?.message ?? e)) }
       }, [])
       useEffect(() => { void load() }, [load])
-
-      const dirs = Array.isArray(snap?.directories) ? snap.directories : []
-      const all = Array.isArray(snap?.memories) ? snap.memories : []
-      const needle = q.trim().toLowerCase()
-      const list = all.filter((m) => {
-        if (!showInactive && m.status !== 'active') return false
-        if (dirFilter !== '' && m.directoryId !== dirFilter) return false
-        if (needle === '') return true
-        const hay = `${String(m.text ?? '')} ${Array.isArray(m.tags) ? m.tags.join(' ') : ''}`.toLowerCase()
-        return hay.includes(needle)
-      })
 
       const act = async (tag, body) => {
         setBusy(tag); setErr('')
@@ -1105,292 +1096,238 @@ window.__ModuleLoader__.load({
         finally { setBusy('') }
       }
 
-      /* 召回设置（2026-12-11 从 SK 搬入）：控制每轮注入多少条、四段各占几席。
-         后端校验（normalizeRecallSettings）：maxItems 8~20；segment1 3~5；segment2/3 各 0~5；
-         segment4 = maxItems-1-2-3 必须 >= 3；maxItems<=15 时 segment2 强制归零、<=10 时 segment3 归零。
-         UI 只提交 mode/maxItems/segments，segment4 由后端算，这里仅展示。 */
-      const saveRecall = async (next) => {
-        setBusy('recall'); setErr('')
-        try { await memoryCall({ action: 'set-recall-settings', recallSettings: next }); await load(); setRsEdit(null) }
-        catch (e) { setErr(String(e?.message ?? e)) }
-        finally { setBusy('') }
-      }
+      const dirs = Array.isArray(snap?.directories) ? snap.directories : []
+      const all = Array.isArray(snap?.memories) ? snap.memories : []
+      const tags = Array.isArray(snap?.tags) ? snap.tags : []
+      const needle = q.trim().toLowerCase()
+      const list = all.filter((m) => {
+        if (!showInactive && m.status !== 'active') return false
+        if (dirFilter !== '' && m.directoryId !== dirFilter) return false
+        if (needle === '') return true
+        const hay = (String(m.text ?? '') + ' ' + (Array.isArray(m.tags) ? m.tags.join(' ') : '')).toLowerCase()
+        return hay.includes(needle)
+      })
 
-      /* 项目行：改名 / 删除。删除是否允许由后端判定（有记忆的项目删不掉），UI 不预判。 */
-      const renderDirRow = (d) => h('div', { key: d.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' } },
-        dirEditing === d.id
-          ? h('input', {
-              value: dirEditName,
-              onChange: (e) => setDirEditName(e.target.value),
-              style: { ...styles.input, width: 150 },
-            })
-          : h('span', { style: { minWidth: 90 } }, d.name),
-        h('span', { style: styles.note }, String(Number(d.activeMemoryCount) || 0) + ' / ' + String(Number(d.memoryCount) || 0)),
-        dirEditing === d.id
-          ? h('button', {
-              style: styles.btn,
-              disabled: busy !== '',
-              onClick: async () => {
-                const name = dirEditName.trim()
-                if (name === '') return
-                await act('renamedir', { action: 'update-directory', directoryId: d.id, name })
-                setDirEditing('')
-              },
-            }, t('memSave'))
-          : h('button', {
-              style: styles.btn,
-              disabled: busy !== '',
-              onClick: () => { setDirEditing(d.id); setDirEditName(d.name) },
-            }, t('memEdit')),
-        dirEditing === d.id
-          ? h('button', { style: styles.btn, onClick: () => setDirEditing('') }, t('memCancel'))
-          : h('button', {
-              style: { ...styles.btn, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' },
-              disabled: busy !== '',
-              onClick: () => act('delDir', { action: 'delete-directory', directoryId: d.id }),
-            }, t('memDelete')))
+      /* ── 视觉常量 ── */
+      const chip = { fontSize: 11, padding: '1px 7px', borderRadius: 999, border: '1px solid color-mix(in srgb, currentColor 22%, transparent)', opacity: 0.85, whiteSpace: 'nowrap' }
+      const badgeActive = { ...chip, borderColor: 'var(--dsw-alias-state-success-primary, #12a150)', color: 'var(--dsw-alias-state-success-primary, #12a150)' }
+      const badgeOff = { ...chip, opacity: 0.5 }
+      const card = { border: '1px solid color-mix(in srgb, currentColor 14%, transparent)', borderRadius: 10, padding: 12, display: 'grid', gap: 8, background: 'color-mix(in srgb, currentColor 2%, transparent)' }
+      const btnSm = { ...styles.btn, padding: '3px 10px', fontSize: 12 }
+      const btnDanger = { ...btnSm, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' }
+      const panel = { border: '1px solid color-mix(in srgb, currentColor 16%, transparent)', borderRadius: 10, overflow: 'hidden' }
+      const panelHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, background: 'color-mix(in srgb, currentColor 4%, transparent)' }
+      const panelBody = { display: 'grid', gap: 8, padding: 12 }
 
-      /* 标签行：启用 / 停用。预设标签不允许停用，直接按后端结果报错。 */
-      const renderTagRow = (g) => h('div', { key: g.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 } },
-        h('span', { style: { minWidth: 110, opacity: g.status === 'active' ? 1 : 0.5 } }, g.name + (g.preset ? ' (预设)' : '')),
-        h('button', {
-          style: styles.btn,
-          disabled: busy !== '' || g.preset === true,
-          onClick: () => act('tagstatus', { action: 'set-tag-status', tagId: g.id, status: g.status === 'active' ? 'inactive' : 'active' }),
-        }, g.status === 'active' ? t('memStop') : t('memResume')))
+      const Panel = (key, title, children) => h('div', { key, style: panel },
+        h('div', { style: panelHead, onClick: () => setOpenPanel(openPanel === key ? '' : key) },
+          h('span', { style: { transform: openPanel === key ? 'rotate(90deg)' : 'none', transition: 'transform .12s', display: 'inline-block' } }, '▸'),
+          title),
+        openPanel === key ? h('div', { style: panelBody }, children) : null)
 
-      const submitDraft = async () => {
-        const text = draft.trim()
-        if (text.length < 6) { setErr(t('memTooShort')); return }
-        const tags = draftTags.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean)
-        const body = { action: 'create-memory', text, tagNames: tags }
-        const dirId = draftDir !== '' ? draftDir : (dirFilter !== '' ? dirFilter : (dirs[0]?.id ?? ''))
-        if (dirId !== '') body.directoryId = dirId
-        await act('create', body)
-        setDraft(''); setDraftTags('')
-      }
-
-      const cell = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }
-      const itemBox = { border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', borderRadius: 8, padding: 10, display: 'grid', gap: 6 }
-      const meta = { fontSize: 11, opacity: 0.7, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }
-
-      const rows = list.map((m) => {
-        const tags = Array.isArray(m.tags) ? m.tags : []
+      /* 记忆卡片 */
+      const rowOf = (m) => {
+        const itemTags = Array.isArray(m.tags) ? m.tags : []
         const isEditing = editing === m.id
-        return h('div', { key: m.id, style: itemBox },
-          h('div', { style: meta },
-            h('span', null, `${t('memDir')}: ${m.directoryName ?? '-'}`),
-            h('span', null, `${t('memStatus')}: ${m.status === 'active' ? t('memActive') : t('memInactive')}`),
-            m.pinned === true ? h('span', { style: { color: 'var(--dsw-alias-state-success-primary, #12a150)' } }, `★ ${t('memPinned')}`) : null,
-            tags.length > 0 ? h('span', null, tags.join(' / ')) : null),
+        const text = String(m.text ?? '')
+        return h('div', { key: m.id, style: card },
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h('span', { style: m.status === 'active' ? badgeActive : badgeOff }, m.status === 'active' ? t('memActive') : t('memInactive')),
+            m.pinned === true ? h('span', { style: badgeActive }, '★ ' + t('memPinned')) : null,
+            h('span', { style: chip }, m.directoryName ?? '-'),
+            itemTags.map((g, gi) => h('span', { key: gi, style: chip }, g))),
           isEditing
-            ? h('div', { style: { display: 'grid', gap: 6 } },
+            ? h('div', { style: { display: 'grid', gap: 8 } },
                 h('textarea', {
-                  value: editText,
-                  onChange: (e) => setEditText(e.target.value),
-                  rows: 6,
-                  style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical' },
+                  value: editText, onChange: (e) => setEditText(e.target.value), rows: 8,
+                  style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.55 },
                 }),
-                h('div', { style: cell },
+                h('div', { style: { display: 'flex', gap: 8 } },
                   h('button', {
-                    style: styles.btn, disabled: busy !== '',
+                    style: btnSm, disabled: busy !== '',
                     onClick: async () => {
                       if (editText.trim().length < 6) { setErr(t('memTooShort')); return }
                       await act('save', { action: 'update-memory', memoryId: m.id, text: editText.trim() })
                       setEditing('')
                     },
                   }, t('memSave')),
-                  h('button', { style: styles.btn, onClick: () => setEditing('') }, t('memCancel'))))
-            : h('div', null,
-                h('div', { style: { fontSize: 12, lineHeight: 1.55, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } },
-                  String(m.text ?? '').slice(0, 400) + (String(m.text ?? '').length > 400 ? ' …' : '')),
-                h('div', { style: { ...cell, marginTop: 6 } },
-                  h('button', {
-                    style: styles.btn, disabled: busy !== '',
-                    onClick: () => { setEditing(m.id); setEditText(String(m.text ?? '')) },
-                  }, t('memEdit')),
-                  h('button', {
-                    style: styles.btn, disabled: busy !== '',
-                    onClick: () => act('pin', { action: 'update-memory', memoryId: m.id, pinned: m.pinned !== true }),
-                  }, m.pinned === true ? t('memUnpin') : t('memPin')),
-                  m.status === 'active'
-                    ? h('button', {
-                        style: styles.btn, disabled: busy !== '',
-                        onClick: () => act('stop', { action: 'bulk-set-memory-status', ids: [m.id], status: 'inactive' }),
-                      }, t('memStop'))
-                    : h('button', {
-                        style: styles.btn, disabled: busy !== '',
-                        onClick: () => act('resume', { action: 'bulk-set-memory-status', ids: [m.id], status: 'active' }),
-                      }, t('memResume')),
-                  h('button', {
-                    style: { ...styles.btn, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' },
-                    disabled: busy !== '',
-                    onClick: () => act('delete', { action: 'delete-memory', memoryId: m.id }),
-                  }, t('memDelete')))))
-      })
+                  h('button', { style: btnSm, onClick: () => setEditing('') }, t('memCancel'))))
+            : h('div', {
+                style: { fontSize: 12.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.92, maxHeight: 96, overflow: 'hidden', maskImage: text.length > 260 ? 'linear-gradient(180deg, #000 62%, transparent)' : 'none' },
+              }, text.slice(0, 400)),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 2 } },
+            h('button', { style: btnSm, disabled: busy !== '', onClick: () => { setEditing(m.id); setEditText(text) } }, t('memEdit')),
+            h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('pin', { action: 'update-memory', memoryId: m.id, pinned: m.pinned !== true }) }, m.pinned === true ? t('memUnpin') : t('memPin')),
+            m.status === 'active'
+              ? h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('stop', { action: 'bulk-set-memory-status', ids: [m.id], status: 'inactive' }) }, t('memStop'))
+              : h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('resume', { action: 'bulk-set-memory-status', ids: [m.id], status: 'active' }) }, t('memResume')),
+            h('button', { style: btnDanger, disabled: busy !== '', onClick: () => act('delete', { action: 'delete-memory', memoryId: m.id }) }, t('memDelete'))))
+      }
 
-      return h('div', { style: { display: 'grid', gap: 12 } },
-        h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
-        h('div', { style: styles.note }, t('memDesc')),
-        /* 注入源开关（2026-12-11 从 SK 搬入）：这四个直接决定每轮是否自动注入记忆。
-           走 SK 现有的 /dsh-session-kit/injection-sources（值存在 memory.sqlite 的
-           memory_settings.injectionSources，knowledge 的记忆层每次 pre-step 现读）。
-           服务端路由后续也迁到本插件时，这里只改 URL，不动 UI。 */
-        sources !== null
-          ? h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
-              h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memSourcesTitle')),
-              h('div', { style: styles.note }, t('memSourcesHint')),
-              h('div', { style: { display: 'flex', gap: 16, flexWrap: 'wrap' } },
-                [
-                  ['recall', 'memSrcRecall'],
-                  ['memoryGuide', 'memSrcGuide'],
-                  ['firstTurnMatch', 'memSrcFirstTurn'],
-                  ['memoryRequest', 'memSrcRequest'],
-                ].map(([key, labelKey]) => h('label', { key, style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' } },
+      /* 注入源 */
+      const srcPanel = sources === null
+        ? h('div', { style: styles.note }, t('memSourcesUnavailable'))
+        : h('div', { style: { display: 'grid', gap: 8 } },
+            h('div', { style: styles.note }, t('memSourcesHint')),
+            h('div', { style: { display: 'flex', gap: 18, flexWrap: 'wrap' } },
+              [['recall', 'memSrcRecall'], ['memoryGuide', 'memSrcGuide'], ['firstTurnMatch', 'memSrcFirstTurn'], ['memoryRequest', 'memSrcRequest']].map(([key, lk]) =>
+                h('label', { key, style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' } },
                   h('input', {
-                    type: 'checkbox',
-                    checked: sources[key] === true,
-                    disabled: busy !== '',
+                    type: 'checkbox', checked: sources[key] === true, disabled: busy !== '',
                     onChange: (e) => {
-                      const value = e.target.checked
+                      const v = e.target.checked
                       setBusy('src')
-                      fetch('/dsh-session-kit/injection-sources', {
-                        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: value }),
-                      }).then((r) => r.json().catch(() => ({})))
+                      fetch('/dsh-session-kit/injection-sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [key]: v }) })
+                        .then((r) => r.json().catch(() => ({})))
                         .then((d) => { if (d?.ok) setSources(d.value); else setErr(d?.error ?? 'failed') })
-                        .catch((err) => setErr(String(err?.message ?? err)))
+                        .catch((e2) => setErr(String(e2?.message ?? e2)))
                         .finally(() => setBusy(''))
                     },
-                  }),
-                  t(labelKey)))))
-          : null,
-        err !== '' ? h('div', { style: styles.err }, err) : null,
-        /* 召回设置小节：mode 下拉即时生效；custom 数值本地编辑 + 应用按钮提交 */
-        (() => {
-          const rs = rsEdit ?? snap?.recallSettings ?? { mode: 'default' }
-          const segs = rs.segments ?? {}
-          const maxItems = Number(rs.maxItems) || 20
-          const s1 = Number(segs.segment1) || 5
-          const s2 = Number(segs.segment2) || 0
-          const s3 = Number(segs.segment3) || 0
-          const s4 = maxItems - s1 - s2 - s3
-          const num = (label, value, min, max, key) => h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 12 } },
-            label,
-            h('input', {
-              type: 'number', min, max, value: rsEdit === null ? value : (rsEdit[key] ?? value),
-              disabled: busy !== '',
-              style: { ...styles.input, width: 64 },
-              onChange: (e) => {
-                const v = Number(e.target.value)
-                setRsEdit({ ...(rsEdit ?? { mode: 'custom', maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } }), [key]: v })
-              },
-            }))
-          return h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
-            h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memRecallTitle')),
-            h('div', { style: styles.note }, t('memRecallHint')),
-            h('div', { style: cell },
-              h('select', {
-                value: rs.mode ?? 'default', disabled: busy !== '', style: styles.input,
-                onChange: (e) => {
-                  const mode = e.target.value
-                  if (mode === 'custom') setRsEdit({ mode, maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } })
-                  else { setRsEdit(null); void saveRecall({ mode }) }
-                },
-              },
-                h('option', { value: 'default' }, t('memRecallDefault')),
-                h('option', { value: 'exclude-temporary' }, t('memRecallExcludeTemp')),
-                h('option', { value: 'custom' }, t('memRecallCustom'))),
-              (rs.mode === 'custom' || rsEdit !== null)
-                ? h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' } },
-                    num(t('memRecallMax'), maxItems, 8, 20, 'maxItems'),
-                    num(t('memRecallSeg1'), s1, 3, 5, 'seg1'),
-                    num(t('memRecallSeg2'), s2, 0, 5, 'seg2'),
-                    num(t('memRecallSeg3'), s3, 0, 5, 'seg3'),
-                    h('span', { style: styles.note }, t('memRecallSeg4') + ': ' + (Number.isFinite(s4) ? s4 : '-')),
-                    h('button', {
-                      style: styles.btn, disabled: busy !== '' || rsEdit === null,
-                      onClick: () => {
-                        const e2 = rsEdit ?? {}
-                        void saveRecall({
-                          mode: 'custom',
-                          maxItems: Number(e2.maxItems ?? maxItems),
-                          segments: {
-                            segment1: Number(e2.seg1 ?? s1),
-                            segment2: Number(e2.seg2 ?? s2),
-                            segment3: Number(e2.seg3 ?? s3),
-                          },
-                        })
-                      },
-                    }, t('memRecallApply')))
-                : h('span', { style: styles.note }, t('memRecallMax') + ': ' + maxItems)))
-        })(),
-        h('div', { style: cell },
+                  }), t(lk)))))
+
+      /* 召回设置 */
+      const rs = rsEdit ?? snap?.recallSettings ?? { mode: 'default' }
+      const segs = rs.segments ?? {}
+      const maxItems = Number(rs.maxItems) || 20
+      const s1 = Number(segs.segment1) || 5
+      const s2 = Number(segs.segment2) || 0
+      const s3 = Number(segs.segment3) || 0
+      const s4 = maxItems - s1 - s2 - s3
+      const numField = (label, value, min, max, key) => h('label', { key, style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 12 } },
+        label,
+        h('input', {
+          type: 'number', min, max, value: rsEdit === null ? value : (rsEdit[key] ?? value), disabled: busy !== '',
+          style: { ...styles.input, width: 62 },
+          onChange: (e) => setRsEdit({ ...(rsEdit ?? { mode: 'custom', maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } }), [key]: Number(e.target.value) }),
+        }))
+      const recallPanel = h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: styles.note }, t('memRecallHint')),
+        h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' } },
           h('select', {
-            value: dirFilter, onChange: (e) => setDirFilter(e.target.value), style: styles.input,
+            value: rs.mode ?? 'default', disabled: busy !== '', style: styles.input,
+            onChange: (e) => {
+              const mode = e.target.value
+              if (mode === 'custom') setRsEdit({ mode, maxItems, segments: { segment1: s1, segment2: s2, segment3: s3 } })
+              else { setRsEdit(null); void act('recall', { action: 'set-recall-settings', recallSettings: { mode } }) }
+            },
           },
+            h('option', { value: 'default' }, t('memRecallDefault')),
+            h('option', { value: 'exclude-temporary' }, t('memRecallExcludeTemp')),
+            h('option', { value: 'custom' }, t('memRecallCustom'))),
+          rs.mode === 'custom' || rsEdit !== null
+            ? h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' } },
+                numField(t('memRecallMax'), maxItems, 8, 20, 'maxItems'),
+                numField(t('memRecallSeg1'), s1, 3, 5, 'seg1'),
+                numField(t('memRecallSeg2'), s2, 0, 5, 'seg2'),
+                numField(t('memRecallSeg3'), s3, 0, 5, 'seg3'),
+                h('span', { style: styles.note }, t('memRecallSeg4') + ': ' + (Number.isFinite(s4) ? s4 : '-')),
+                h('button', {
+                  style: btnSm, disabled: busy !== '' || rsEdit === null,
+                  onClick: () => {
+                    const e2 = rsEdit ?? {}
+                    void act('recall', {
+                      action: 'set-recall-settings',
+                      recallSettings: { mode: 'custom', maxItems: Number(e2.maxItems ?? maxItems), segments: { segment1: Number(e2.seg1 ?? s1), segment2: Number(e2.seg2 ?? s2), segment3: Number(e2.seg3 ?? s3) } },
+                    })
+                    setRsEdit(null)
+                  },
+                }, t('memRecallApply')))
+            : h('span', { style: styles.note }, t('memRecallMax') + ': ' + maxItems)))
+
+      /* 新建记忆 */
+      const newPanel = h('div', { style: { display: 'grid', gap: 8 } },
+        h('textarea', {
+          value: draft, onChange: (e) => setDraft(e.target.value), rows: 4, placeholder: t('memNewPlaceholder'),
+          style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.55 },
+        }),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+          h('select', { value: draftDir, onChange: (e) => setDraftDir(e.target.value), style: styles.input },
+            h('option', { value: '' }, t('memDirAuto')),
+            dirs.map((d) => h('option', { key: d.id, value: d.id }, d.name))),
+          h('input', { value: draftTags, onChange: (e) => setDraftTags(e.target.value), placeholder: t('memTagsPlaceholder'), style: { ...styles.input, flex: '1 1 160px' } }),
+          h('button', {
+            style: btnSm, disabled: busy !== '' || draft.trim().length < 6,
+            onClick: async () => {
+              const tagsArr = draftTags.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean)
+              const body = { action: 'create-memory', text: draft.trim(), tagNames: tagsArr }
+              const dirId = draftDir !== '' ? draftDir : (dirs[0]?.id ?? '')
+              if (dirId !== '') body.directoryId = dirId
+              await act('create', body)
+              setDraft(''); setDraftTags('')
+            },
+          }, t('memCreate'))))
+
+      /* 项目 */
+      const dirsPanel = h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+          h('input', { value: newDirName, onChange: (e) => setNewDirName(e.target.value), placeholder: t('memDirNamePlaceholder'), style: { ...styles.input, flex: '1 1 140px' } }),
+          h('button', {
+            style: btnSm, disabled: busy !== '' || newDirName.trim() === '',
+            onClick: async () => { await act('newdir', { action: 'create-directory', name: newDirName.trim() }); setNewDirName('') },
+          }, t('memDirCreate')),
+        h('div', { style: { display: 'grid', gap: 6 } },
+          dirs.map((d) => h('div', { key: d.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' } },
+            dirEditing === d.id
+              ? h('input', { value: dirEditName, onChange: (e) => setDirEditName(e.target.value), style: { ...styles.input, width: 150 } })
+              : h('span', { style: { minWidth: 90, fontWeight: 600 } }, d.name),
+            h('span', { style: styles.note }, String(Number(d.activeMemoryCount) || 0) + ' / ' + String(Number(d.memoryCount) || 0)),
+            dirEditing === d.id
+              ? h('button', {
+                  style: btnSm, disabled: busy !== '',
+                  onClick: async () => {
+                    const name = dirEditName.trim()
+                    if (name === '') return
+                    await act('renamedir', { action: 'update-directory', directoryId: d.id, name })
+                    setDirEditing('')
+                  },
+                }, t('memSave'))
+              : h('button', { style: btnSm, disabled: busy !== '', onClick: () => { setDirEditing(d.id); setDirEditName(d.name) } }, t('memEdit')),
+            dirEditing === d.id
+              ? h('button', { style: btnSm, onClick: () => setDirEditing('') }, t('memCancel'))
+              : h('button', { style: btnDanger, disabled: busy !== '', onClick: () => act('delDir', { action: 'delete-directory', directoryId: d.id }) }, t('memDelete'))))))
+
+      /* 标签 */)
+      const tagsPanel = h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+          h('input', { value: newTagName, onChange: (e) => setNewTagName(e.target.value), placeholder: t('memTagNamePlaceholder'), style: { ...styles.input, flex: '1 1 140px' } }),
+          h('button', {
+            style: btnSm, disabled: busy !== '' || newTagName.trim() === '',
+            onClick: async () => { await act('newtag', { action: 'create-tag', name: newTagName.trim() }); setNewTagName('') },
+          }, t('memTagCreate'))),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          tags.map((g) => h('span', {
+            key: g.id,
+            style: { ...chip, cursor: g.preset ? 'default' : 'pointer', opacity: g.status === 'active' ? 0.95 : 0.45, padding: '2px 9px' },
+            title: g.preset ? t('memTagPreset') : (g.status === 'active' ? t('memStop') : t('memResume')),
+            onClick: () => { if (!g.preset && busy === '') void act('tagstatus', { action: 'set-tag-status', tagId: g.id, status: g.status === 'active' ? 'inactive' : 'active' }) },
+          }, g.name)))
+)
+      return h('div', { style: { display: 'grid', gap: 10 } },
+        h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
+          h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
+          h('span', { style: styles.note }, t('memStat')
+            .replace('{n}', String(list.length))
+            .replace('{total}', String(all.length))
+            .replace('{dirs}', String(dirs.length)))),
+        err !== '' ? h('div', { style: styles.err }, err) : null,
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+          h('input', { value: q, onChange: (e) => setQ(e.target.value), placeholder: t('memSearchPlaceholder'), style: { ...styles.input, flex: '1 1 200px' } }),
+          h('select', { value: dirFilter, onChange: (e) => setDirFilter(e.target.value), style: styles.input },
             h('option', { value: '' }, t('memAllDirs')),
-            dirs.map((d) => h('option', { key: d.id, value: d.id }, `${d.name}（${Number(d.activeMemoryCount) || 0}）`))),
-          h('input', {
-            value: q, onChange: (e) => setQ(e.target.value), placeholder: t('memSearchPlaceholder'),
-            style: { ...styles.input, minWidth: 180, flex: '1 1 180px' },
-          }),
-          h('label', { style: { ...styles.note, display: 'flex', gap: 4, alignItems: 'center' } },
+            dirs.map((d) => h('option', { key: d.id, value: d.id }, d.name + ' (' + String(Number(d.activeMemoryCount) || 0) + ')'))),
+          h('label', { style: { ...styles.note, display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' } },
             h('input', { type: 'checkbox', checked: showInactive, onChange: (e) => setShowInactive(e.target.checked) }),
             t('memShowInactive')),
-          h('button', { style: styles.btn, disabled: busy !== '', onClick: () => void load() }, t('memRefresh')),
-          h('span', { style: styles.note }, `${list.length} / ${all.length}`)),
-        h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
-          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memTagsTitle')),
-          h('div', { style: cell },
-            h('input', {
-              value: newTagName,
-              onChange: (e) => setNewTagName(e.target.value),
-              placeholder: t('memTagNamePlaceholder'),
-              style: { ...styles.input, flex: '1 1 140px' },
-            }),
-            h('button', {
-              style: styles.btn,
-              disabled: busy !== '' || newTagName.trim() === '',
-              onClick: async () => {
-                await act('newtag', { action: 'create-tag', name: newTagName.trim() })
-                setNewTagName('')
-              },
-            }, t('memTagCreate'))),
-          h('div', { style: { display: 'grid', gap: 4, maxHeight: 180, overflow: 'auto' } }, (Array.isArray(snap?.tags) ? snap.tags : []).map(renderTagRow))),
-        h('div', { style: { display: 'grid', gap: 6, padding: 10, border: '1px dashed color-mix(in srgb, currentColor 22%, transparent)', borderRadius: 8 } },
-          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memNew')),
-          h('textarea', {
-            value: draft, onChange: (e) => setDraft(e.target.value), rows: 3, placeholder: t('memNewPlaceholder'),
-            style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical' },
-          }),
-          h('div', { style: cell },
-            h('select', { value: draftDir, onChange: (e) => setDraftDir(e.target.value), style: styles.input },
-              h('option', { value: '' }, t('memDirAuto')),
-              dirs.map((d) => h('option', { key: d.id, value: d.id }, d.name))),
-            h('input', {
-              value: draftTags, onChange: (e) => setDraftTags(e.target.value), placeholder: t('memTagsPlaceholder'),
-              style: { ...styles.input, flex: '1 1 160px' },
-            }),
-            h('button', { style: styles.btn, disabled: busy !== '' || draft.trim() === '', onClick: () => void submitDraft() }, t('memCreate')))),
-        h('div', { style: cell },
-          h('input', {
-            value: newDirName,
-            onChange: (e) => setNewDirName(e.target.value),
-            placeholder: t('memDirNamePlaceholder'),
-            style: { ...styles.input, flex: '1 1 140px' },
-          }),
-          h('button', {
-            style: styles.btn,
-            disabled: busy !== '' || newDirName.trim() === '',
-            onClick: async () => {
-              await act('newdir', { action: 'create-directory', name: newDirName.trim() })
-              setNewDirName('')
-            },
-          }, t('memDirCreate'))),
-        h('div', { style: { display: 'grid', gap: 4 } }, dirs.map(renderDirRow)),
+          h('button', { style: btnSm, disabled: busy !== '', onClick: () => void load() }, t('memRefresh'))),
         list.length === 0
-          ? h('div', { style: styles.note }, t('memEmpty'))
-          : h('div', { style: { display: 'grid', gap: 8, maxHeight: 520, overflow: 'auto' } }, rows))
+          ? h('div', { style: { ...styles.note, padding: '18px 0', textAlign: 'center' } }, t('memEmpty'))
+          : h('div', { style: { display: 'grid', gap: 8, maxHeight: 560, overflow: 'auto', paddingRight: 2 } }, list.map(rowOf)),
+        h('div', { style: { display: 'grid', gap: 8 } },
+          Panel('new', t('memNew'), newPanel),
+          Panel('dirs', t('memDirsTitle'), dirsPanel),
+          Panel('tags', t('memTagsTitle'), tagsPanel),
+          Panel('sources', t('memSourcesTitle'), srcPanel),
+          Panel('recall', t('memRecallTitle'), recallPanel)))
     }
 
     function apply(ctx) {
@@ -1426,6 +1363,7 @@ window.__ModuleLoader__.load({
     return module.exports
   }
 })
+
 
 
 
