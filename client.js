@@ -361,6 +361,9 @@ window.__ModuleLoader__.load({
       memRecallApply: '应用',
       memDirNamePlaceholder: '新记忆项目名称',
       memDirCreate: '新建项目',
+      memTagsTitle: '标签管理',
+      memTagNamePlaceholder: '新标签名称',
+      memTagCreate: '新建标签',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -513,6 +516,9 @@ window.__ModuleLoader__.load({
       memRecallApply: 'Apply',
       memDirNamePlaceholder: 'New project name',
       memDirCreate: 'Create project',
+      memTagsTitle: 'Tags',
+      memTagNamePlaceholder: 'New tag name',
+      memTagCreate: 'Create tag',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1063,6 +1069,9 @@ window.__ModuleLoader__.load({
       const [sources, setSources] = useState(null)
       const [rsEdit, setRsEdit] = useState(null)
       const [newDirName, setNewDirName] = useState('')
+      const [dirEditing, setDirEditing] = useState('')
+      const [dirEditName, setDirEditName] = useState('')
+      const [newTagName, setNewTagName] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -1104,6 +1113,49 @@ window.__ModuleLoader__.load({
         catch (e) { setErr(String(e?.message ?? e)) }
         finally { setBusy('') }
       }
+
+      /* 项目行：改名 / 删除。删除是否允许由后端判定（有记忆的项目删不掉），UI 不预判。 */
+      const renderDirRow = (d) => h('div', { key: d.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' } },
+        dirEditing === d.id
+          ? h('input', {
+              value: dirEditName,
+              onChange: (e) => setDirEditName(e.target.value),
+              style: { ...styles.input, width: 150 },
+            })
+          : h('span', { style: { minWidth: 90 } }, d.name),
+        h('span', { style: styles.note }, String(Number(d.activeMemoryCount) || 0) + ' / ' + String(Number(d.memoryCount) || 0)),
+        dirEditing === d.id
+          ? h('button', {
+              style: styles.btn,
+              disabled: busy !== '',
+              onClick: async () => {
+                const name = dirEditName.trim()
+                if (name === '') return
+                await act('renamedir', { action: 'update-directory', directoryId: d.id, name })
+                setDirEditing('')
+              },
+            }, t('memSave'))
+          : h('button', {
+              style: styles.btn,
+              disabled: busy !== '',
+              onClick: () => { setDirEditing(d.id); setDirEditName(d.name) },
+            }, t('memEdit')),
+        dirEditing === d.id
+          ? h('button', { style: styles.btn, onClick: () => setDirEditing('') }, t('memCancel'))
+          : h('button', {
+              style: { ...styles.btn, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' },
+              disabled: busy !== '',
+              onClick: () => act('delDir', { action: 'delete-directory', directoryId: d.id }),
+            }, t('memDelete')))
+
+      /* 标签行：启用 / 停用。预设标签不允许停用，直接按后端结果报错。 */
+      const renderTagRow = (g) => h('div', { key: g.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 } },
+        h('span', { style: { minWidth: 110, opacity: g.status === 'active' ? 1 : 0.5 } }, g.name + (g.preset ? ' (预设)' : '')),
+        h('button', {
+          style: styles.btn,
+          disabled: busy !== '' || g.preset === true,
+          onClick: () => act('tagstatus', { action: 'set-tag-status', tagId: g.id, status: g.status === 'active' ? 'inactive' : 'active' }),
+        }, g.status === 'active' ? t('memStop') : t('memResume')))
 
       const submitDraft = async () => {
         const text = draft.trim()
@@ -1285,6 +1337,24 @@ window.__ModuleLoader__.load({
             t('memShowInactive')),
           h('button', { style: styles.btn, disabled: busy !== '', onClick: () => void load() }, t('memRefresh')),
           h('span', { style: styles.note }, `${list.length} / ${all.length}`)),
+        h('div', { style: { display: 'grid', gap: 6, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memTagsTitle')),
+          h('div', { style: cell },
+            h('input', {
+              value: newTagName,
+              onChange: (e) => setNewTagName(e.target.value),
+              placeholder: t('memTagNamePlaceholder'),
+              style: { ...styles.input, flex: '1 1 140px' },
+            }),
+            h('button', {
+              style: styles.btn,
+              disabled: busy !== '' || newTagName.trim() === '',
+              onClick: async () => {
+                await act('newtag', { action: 'create-tag', name: newTagName.trim() })
+                setNewTagName('')
+              },
+            }, t('memTagCreate'))),
+          h('div', { style: { display: 'grid', gap: 4, maxHeight: 180, overflow: 'auto' } }, (Array.isArray(snap?.tags) ? snap.tags : []).map(renderTagRow))),
         h('div', { style: { display: 'grid', gap: 6, padding: 10, border: '1px dashed color-mix(in srgb, currentColor 22%, transparent)', borderRadius: 8 } },
           h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memNew')),
           h('textarea', {
@@ -1315,6 +1385,7 @@ window.__ModuleLoader__.load({
               setNewDirName('')
             },
           }, t('memDirCreate'))),
+        h('div', { style: { display: 'grid', gap: 4 } }, dirs.map(renderDirRow)),
         list.length === 0
           ? h('div', { style: styles.note }, t('memEmpty'))
           : h('div', { style: { display: 'grid', gap: 8, maxHeight: 520, overflow: 'auto' } }, rows))
