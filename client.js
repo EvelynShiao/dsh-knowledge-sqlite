@@ -377,6 +377,12 @@ window.__ModuleLoader__.load({
       memAdvCurrent: '当前值',
       memAdvNotSet: '未设置（跟随会话模型）',
       memAdvClear: '清空覆盖',
+      memDiagTitle: '运行状态（只读）',
+      memDiagHint: '低频诊断，点按钮才发请求。',
+      memDiagUsage: '用量统计',
+      memDiagCleanup: '清理候选',
+      memDiagActivity: '最近活动',
+      memDiagRaw: '原始返回',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -545,6 +551,12 @@ window.__ModuleLoader__.load({
       memAdvCurrent: 'Current',
       memAdvNotSet: 'not set (follows session model)',
       memAdvClear: 'Clear override',
+      memDiagTitle: 'Runtime diagnostics (read-only)',
+      memDiagHint: 'Low-frequency diagnostics; requests are only sent when you click.',
+      memDiagUsage: 'Token usage',
+      memDiagCleanup: 'Cleanup candidates',
+      memDiagActivity: 'Recent activity',
+      memDiagRaw: 'Raw response',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1106,6 +1118,8 @@ window.__ModuleLoader__.load({
       const [distillProv, setDistillProv] = useState(null)
       const [distillModel, setDistillModel] = useState(null)
       const [wsBind, setWsBind] = useState(null)
+      const [diag, setDiag] = useState(null)
+      const [diagKind, setDiagKind] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -1417,6 +1431,38 @@ window.__ModuleLoader__.load({
           h('div', { style: styles.note },
             t('memAdvCurrent') + ': ' + (distillVal ? distillVal.provider + ' / ' + distillVal.model : t('memAdvNotSet')))))
 
+      /* 运行状态（2026-12-11）：三个只读诊断，点按钮才发请求。
+         返回结构不固定，统一按「键值摘要 + 原始 JSON 折叠」展示，不猜字段。 */
+      const runDiag = async (kind) => {
+        setBusy('diag'); setErr(''); setDiag(null); setDiagKind(kind)
+        try {
+          if (kind === 'activity') {
+            const r = await fetch('/dsh-session-kit/memory/activity?limit=20')
+            const d = await r.json().catch(() => ({}))
+            if (!r.ok) throw new Error(d?.error ?? ('HTTP ' + r.status))
+            setDiag(d?.value ?? d)
+          } else {
+            const d = await memoryCall({ action: kind === 'usage' ? 'usage-overview' : 'cleanup-report' })
+            setDiag(d)
+          }
+        } catch (e) { setErr(String(e?.message ?? e)) }
+        finally { setBusy('') }
+      }
+      const diagText = diag === null ? '' : (() => {
+        try { return JSON.stringify(diag, null, 2) } catch { return String(diag) }
+      })()
+      const diagPanel = h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: styles.note }, t('memDiagHint')),
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+          h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('usage') }, t('memDiagUsage')),
+          h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('cleanup') }, t('memDiagCleanup')),
+          h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('activity') }, t('memDiagActivity'))),
+        diag !== null
+          ? h('details', { style: { fontSize: 11 } },
+              h('summary', { style: { cursor: 'pointer', opacity: 0.75 } }, t('memDiagRaw') + ' (' + diagKind + ')'),
+              h('pre', { style: { ...styles.log, maxHeight: 260, marginTop: 6 } }, diagText.slice(0, 20000)))
+          : null)
+
       return h('div', { style: { display: 'grid', gap: 10 } },
         h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
           h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
@@ -1443,7 +1489,8 @@ window.__ModuleLoader__.load({
           Panel('tags', t('memTagsTitle'), tagsPanel),
           Panel('sources', t('memSourcesTitle'), srcPanel),
           Panel('recall', t('memRecallTitle'), recallPanel),
-          Panel('adv', t('memAdvTitle'), advPanel)))
+          Panel('adv', t('memAdvTitle'), advPanel),
+          Panel('diag', t('memDiagTitle'), diagPanel)))
     }
 
     function apply(ctx) {
