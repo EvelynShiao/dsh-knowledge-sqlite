@@ -342,6 +342,32 @@ window.__ModuleLoader__.load({
 
     const zh = {
       label: '知识库',
+      memTitle: '第一层 · 长期记忆管理',
+      memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
+      memAllDirs: '全部项目',
+      memSearchPlaceholder: '搜索正文或标签…',
+      memShowInactive: '含已停用',
+      memRefresh: '刷新',
+      memNew: '新建记忆',
+      memNewPlaceholder: '写一条要长期记住的结论（≥6 字）。结构化内容可写成 {位置,对象,内容,踩坑}。',
+      memDirAuto: '项目（默认按当前筛选）',
+      memTagsPlaceholder: '标签，逗号分隔',
+      memCreate: '保存',
+      memEmpty: '没有匹配的记忆。',
+      memDir: '项目',
+      memStatus: '状态',
+      memActive: '启用',
+      memInactive: '已停用',
+      memPinned: '固定',
+      memEdit: '编辑',
+      memSave: '保存修改',
+      memCancel: '取消',
+      memPin: '固定',
+      memUnpin: '取消固定',
+      memStop: '停用',
+      memResume: '启用',
+      memDelete: '删除',
+      memTooShort: '正文至少 6 个字。',
       disabledTitle: '知识库插件当前处于禁用状态（宿主网关拒绝，HTTP 401）。',
       disabledHint: '到 插件管理 → dsh-knowledge-sqlite 启用后刷新本页；若反复出现，检查 profiles/web/cordis.patch.yml 是否残留 disabled: true。',
       loadFailed: '加载失败：{err}',
@@ -449,6 +475,32 @@ window.__ModuleLoader__.load({
     }
     const en = {
       label: 'Knowledge base',
+      memTitle: 'Layer 1 · Long-term memory',
+      memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
+      memAllDirs: 'All projects',
+      memSearchPlaceholder: 'Search text or tags…',
+      memShowInactive: 'Include stopped',
+      memRefresh: 'Refresh',
+      memNew: 'New memory',
+      memNewPlaceholder: 'Write a conclusion worth remembering (≥6 chars). Structured content can use {位置,对象,内容,踩坑}.',
+      memDirAuto: 'Project (defaults to current filter)',
+      memTagsPlaceholder: 'Tags, comma separated',
+      memCreate: 'Save',
+      memEmpty: 'No matching memories.',
+      memDir: 'Project',
+      memStatus: 'Status',
+      memActive: 'active',
+      memInactive: 'stopped',
+      memPinned: 'pinned',
+      memEdit: 'Edit',
+      memSave: 'Save',
+      memCancel: 'Cancel',
+      memPin: 'Pin',
+      memUnpin: 'Unpin',
+      memStop: 'Stop',
+      memResume: 'Enable',
+      memDelete: 'Delete',
+      memTooShort: 'Text must be at least 6 characters.',
       disabledTitle: 'The knowledge plugin is currently disabled (host gateway rejected the call, HTTP 401).',
       disabledHint: 'Enable it under Plugin Manager → dsh-knowledge-sqlite, then refresh this page. If it keeps happening, check whether profiles/web/cordis.patch.yml still contains disabled: true.',
       loadFailed: 'Load failed: {err}',
@@ -941,6 +993,169 @@ window.__ModuleLoader__.load({
         err !== '' ? h('div', { style: styles.err }, err) : null)
     }
 
+    /* ── 记忆管理卡片（2026-12-11）─────────────────────────────────────────
+       背景：记忆功能早已迁到本插件（服务端 + 工具 + 路由），但管理界面一直留在
+       dsh-session-kit 的前端（14340 行文件里的 1152 处引用），职责边界不清。
+       这里按用户要求「SK 与 knowledge 必须分开」在本插件内提供入口。
+       取舍：不复制 SK 那套 5000 行 UI（那边与会话 UI 共用状态，硬搬会崩），
+       重写一个覆盖高频操作的版本：项目筛选 / 搜索 / 新建 / 编辑 / 固定 / 停用。
+       低频项（注入源开关、召回四段设置、蒸馏模型、dream 提案、提示词工坊）暂留 SK 设置页，
+       待后续分批迁入——宁可分批也不要一次搬半个插件的前端。
+       失败一律降级为「卡片内报错」，绝不抛到 React 之外（历史崩页教训）。 */
+    const MEMORY_API = '/dsh-session-kit/memory'
+    const memoryCall = async (body) => {
+      const res = await fetch(MEMORY_API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data?.ok === false) throw new Error(data?.error ?? `HTTP ${res.status}`)
+      return data?.value ?? data
+    }
+
+    function MemoryCard() {
+      const [snap, setSnap] = useState(null)
+      const [busy, setBusy] = useState('')
+      const [err, setErr] = useState('')
+      const [dirFilter, setDirFilter] = useState('')
+      const [q, setQ] = useState('')
+      const [draft, setDraft] = useState('')
+      const [draftDir, setDraftDir] = useState('')
+      const [draftTags, setDraftTags] = useState('')
+      const [editing, setEditing] = useState('')
+      const [editText, setEditText] = useState('')
+      const [showInactive, setShowInactive] = useState(false)
+
+      const load = useCallback(async () => {
+        try { setSnap(await memoryCall({ action: 'snapshot' })); setErr('') }
+        catch (e) { setErr(String(e?.message ?? e)) }
+      }, [])
+      useEffect(() => { void load() }, [load])
+
+      const dirs = Array.isArray(snap?.directories) ? snap.directories : []
+      const all = Array.isArray(snap?.memories) ? snap.memories : []
+      const needle = q.trim().toLowerCase()
+      const list = all.filter((m) => {
+        if (!showInactive && m.status !== 'active') return false
+        if (dirFilter !== '' && m.directoryId !== dirFilter) return false
+        if (needle === '') return true
+        const hay = `${String(m.text ?? '')} ${Array.isArray(m.tags) ? m.tags.join(' ') : ''}`.toLowerCase()
+        return hay.includes(needle)
+      })
+
+      const act = async (tag, body) => {
+        setBusy(tag); setErr('')
+        try { await memoryCall(body); await load() }
+        catch (e) { setErr(String(e?.message ?? e)) }
+        finally { setBusy('') }
+      }
+
+      const submitDraft = async () => {
+        const text = draft.trim()
+        if (text.length < 6) { setErr(t('memTooShort')); return }
+        const tags = draftTags.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean)
+        const body = { action: 'create-memory', text, tagNames: tags }
+        const dirId = draftDir !== '' ? draftDir : (dirFilter !== '' ? dirFilter : (dirs[0]?.id ?? ''))
+        if (dirId !== '') body.directoryId = dirId
+        await act('create', body)
+        setDraft(''); setDraftTags('')
+      }
+
+      const cell = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }
+      const itemBox = { border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', borderRadius: 8, padding: 10, display: 'grid', gap: 6 }
+      const meta = { fontSize: 11, opacity: 0.7, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }
+
+      const rows = list.map((m) => {
+        const tags = Array.isArray(m.tags) ? m.tags : []
+        const isEditing = editing === m.id
+        return h('div', { key: m.id, style: itemBox },
+          h('div', { style: meta },
+            h('span', null, `${t('memDir')}: ${m.directoryName ?? '-'}`),
+            h('span', null, `${t('memStatus')}: ${m.status === 'active' ? t('memActive') : t('memInactive')}`),
+            m.pinned === true ? h('span', { style: { color: 'var(--dsw-alias-state-success-primary, #12a150)' } }, `★ ${t('memPinned')}`) : null,
+            tags.length > 0 ? h('span', null, tags.join(' / ')) : null),
+          isEditing
+            ? h('div', { style: { display: 'grid', gap: 6 } },
+                h('textarea', {
+                  value: editText,
+                  onChange: (e) => setEditText(e.target.value),
+                  rows: 6,
+                  style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical' },
+                }),
+                h('div', { style: cell },
+                  h('button', {
+                    style: styles.btn, disabled: busy !== '',
+                    onClick: async () => {
+                      if (editText.trim().length < 6) { setErr(t('memTooShort')); return }
+                      await act('save', { action: 'update-memory', memoryId: m.id, text: editText.trim() })
+                      setEditing('')
+                    },
+                  }, t('memSave')),
+                  h('button', { style: styles.btn, onClick: () => setEditing('') }, t('memCancel'))))
+            : h('div', null,
+                h('div', { style: { fontSize: 12, lineHeight: 1.55, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } },
+                  String(m.text ?? '').slice(0, 400) + (String(m.text ?? '').length > 400 ? ' …' : '')),
+                h('div', { style: { ...cell, marginTop: 6 } },
+                  h('button', {
+                    style: styles.btn, disabled: busy !== '',
+                    onClick: () => { setEditing(m.id); setEditText(String(m.text ?? '')) },
+                  }, t('memEdit')),
+                  h('button', {
+                    style: styles.btn, disabled: busy !== '',
+                    onClick: () => act('pin', { action: 'update-memory', memoryId: m.id, pinned: m.pinned !== true }),
+                  }, m.pinned === true ? t('memUnpin') : t('memPin')),
+                  m.status === 'active'
+                    ? h('button', {
+                        style: styles.btn, disabled: busy !== '',
+                        onClick: () => act('stop', { action: 'bulk-set-memory-status', ids: [m.id], status: 'inactive' }),
+                      }, t('memStop'))
+                    : h('button', {
+                        style: styles.btn, disabled: busy !== '',
+                        onClick: () => act('resume', { action: 'bulk-set-memory-status', ids: [m.id], status: 'active' }),
+                      }, t('memResume')),
+                  h('button', {
+                    style: { ...styles.btn, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' },
+                    disabled: busy !== '',
+                    onClick: () => act('delete', { action: 'delete-memory', memoryId: m.id }),
+                  }, t('memDelete')))))
+      })
+
+      return h('div', { style: { display: 'grid', gap: 12 } },
+        h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
+        h('div', { style: styles.note }, t('memDesc')),
+        err !== '' ? h('div', { style: styles.err }, err) : null,
+        h('div', { style: cell },
+          h('select', {
+            value: dirFilter, onChange: (e) => setDirFilter(e.target.value), style: styles.input,
+          },
+            h('option', { value: '' }, t('memAllDirs')),
+            dirs.map((d) => h('option', { key: d.id, value: d.id }, `${d.name}（${Number(d.activeMemoryCount) || 0}）`))),
+          h('input', {
+            value: q, onChange: (e) => setQ(e.target.value), placeholder: t('memSearchPlaceholder'),
+            style: { ...styles.input, minWidth: 180, flex: '1 1 180px' },
+          }),
+          h('label', { style: { ...styles.note, display: 'flex', gap: 4, alignItems: 'center' } },
+            h('input', { type: 'checkbox', checked: showInactive, onChange: (e) => setShowInactive(e.target.checked) }),
+            t('memShowInactive')),
+          h('button', { style: styles.btn, disabled: busy !== '', onClick: () => void load() }, t('memRefresh')),
+          h('span', { style: styles.note }, `${list.length} / ${all.length}`)),
+        h('div', { style: { display: 'grid', gap: 6, padding: 10, border: '1px dashed color-mix(in srgb, currentColor 22%, transparent)', borderRadius: 8 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memNew')),
+          h('textarea', {
+            value: draft, onChange: (e) => setDraft(e.target.value), rows: 3, placeholder: t('memNewPlaceholder'),
+            style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical' },
+          }),
+          h('div', { style: cell },
+            h('select', { value: draftDir, onChange: (e) => setDraftDir(e.target.value), style: styles.input },
+              h('option', { value: '' }, t('memDirAuto')),
+              dirs.map((d) => h('option', { key: d.id, value: d.id }, d.name))),
+            h('input', {
+              value: draftTags, onChange: (e) => setDraftTags(e.target.value), placeholder: t('memTagsPlaceholder'),
+              style: { ...styles.input, flex: '1 1 160px' },
+            }),
+            h('button', { style: styles.btn, disabled: busy !== '' || draft.trim() === '', onClick: () => void submitDraft() }, t('memCreate')))),
+        list.length === 0
+          ? h('div', { style: styles.note }, t('memEmpty'))
+          : h('div', { style: { display: 'grid', gap: 8, maxHeight: 520, overflow: 'auto' } }, rows))
+    }
+
     function apply(ctx) {
       const applyCtx = ctx
       if (!ctx.slots) {
@@ -965,7 +1180,7 @@ window.__ModuleLoader__.load({
         order: 36,
         locale: NS,
         label: () => t('label'),
-      }, () => h(ModelContext.Provider, { value: applyCtx }, h('div', { style: { display: 'grid', gap: 28 } }, h(VecCard), h(ModelCard), h(PromptCard), h(HealthCard)))))
+      }, () => h(ModelContext.Provider, { value: applyCtx }, h('div', { style: { display: 'grid', gap: 28 } }, h(VecCard), h(MemoryCard), h(ModelCard), h(PromptCard), h(HealthCard)))))
     }
     exports.apply = apply
     // shell 的 ModuleLoader 按本 bundle 导出的 inject 给 apply 的 ctx 挂服务（OFM/webin 同款）；
@@ -974,3 +1189,5 @@ window.__ModuleLoader__.load({
     return module.exports
   }
 })
+
+
