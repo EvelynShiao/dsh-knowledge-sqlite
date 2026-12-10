@@ -386,6 +386,18 @@ window.__ModuleLoader__.load({
       memDirRemarkPlaceholder: '项目用途描述（会作为该项目的用途说明参与检索判断）',
       memAdvDistillPick: '选择模型',
       memAdvDistillPickProviderFirst: '先选 provider',
+      memPagerPrev: '上一页',
+      memPagerNext: '下一页',
+      memPagerInfo: '第 {page} / {total} 页',
+      memPagerSize: '每页',
+      memPagerJump: '跳转',
+      memDiagToday: '今日',
+      memDiagWeek: '本周',
+      memDiagMonth: '本月',
+      memDiagRecent: '近 90 天',
+      memDiagActive: '活跃记忆',
+      memDiagNeverRecalled: '从未被召回',
+      memDiagEmpty: '暂无活动记录。',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -563,6 +575,18 @@ window.__ModuleLoader__.load({
       memDirRemarkPlaceholder: 'Project purpose (used as the project description during retrieval)',
       memAdvDistillPick: 'Pick model',
       memAdvDistillPickProviderFirst: 'Pick a provider first',
+      memPagerPrev: 'Prev',
+      memPagerNext: 'Next',
+      memPagerInfo: 'Page {page} / {total}',
+      memPagerSize: 'Per page',
+      memPagerJump: 'Go to',
+      memDiagToday: 'Today',
+      memDiagWeek: 'This week',
+      memDiagMonth: 'This month',
+      memDiagRecent: 'Last 90d',
+      memDiagActive: 'Active',
+      memDiagNeverRecalled: 'never recalled',
+      memDiagEmpty: 'No activity records.',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1130,6 +1154,10 @@ window.__ModuleLoader__.load({
       const modelDir = useModelDirectory(mctx)
       const [diag, setDiag] = useState(null)
       const [diagKind, setDiagKind] = useState('')
+      const [page, setPage] = useState(1)
+      const [pageSize, setPageSize] = useState(10)
+      const [pageInput, setPageInput] = useState('')
+      const [expanded, setExpanded] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -1179,6 +1207,10 @@ window.__ModuleLoader__.load({
         return hay.includes(needle)
       })
 
+      const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
+      const curPage = Math.min(Math.max(1, page), totalPages)
+      const pageList = list.slice((curPage - 1) * pageSize, curPage * pageSize)
+
       /* ── 视觉常量 ── */
       const chip = { fontSize: 11, padding: '1px 7px', borderRadius: 999, border: '1px solid color-mix(in srgb, currentColor 22%, transparent)', opacity: 0.85, whiteSpace: 'nowrap' }
       const badgeActive = { ...chip, borderColor: 'var(--dsw-alias-state-success-primary, #12a150)', color: 'var(--dsw-alias-state-success-primary, #12a150)' }
@@ -1201,8 +1233,13 @@ window.__ModuleLoader__.load({
         const itemTags = Array.isArray(m.tags) ? m.tags : []
         const isEditing = editing === m.id
         const text = String(m.text ?? '')
+        const isOpen = expanded === m.id
         return h('div', { key: m.id, style: card },
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+          h('div', {
+            style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', cursor: 'pointer' },
+            onClick: () => { if (!isEditing) setExpanded(isOpen ? '' : m.id) },
+          },
+            h('span', { style: { opacity: 0.5, transition: 'transform .12s', transform: isOpen ? 'rotate(90deg)' : 'none', display: 'inline-block' } }, '▸'),
             h('span', { style: m.status === 'active' ? badgeActive : badgeOff }, m.status === 'active' ? t('memActive') : t('memInactive')),
             m.pinned === true ? h('span', { style: badgeActive }, '★ ' + t('memPinned')) : null,
             h('span', { style: chip }, m.directoryName ?? '-'),
@@ -1224,15 +1261,15 @@ window.__ModuleLoader__.load({
                   }, t('memSave')),
                   h('button', { style: btnSm, onClick: () => setEditing('') }, t('memCancel'))))
             : h('div', {
-                style: { fontSize: 12.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.92, maxHeight: 96, overflow: 'hidden', maskImage: text.length > 260 ? 'linear-gradient(180deg, #000 62%, transparent)' : 'none' },
-              }, text.slice(0, 400)),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 2 } },
+                style: { fontSize: 12.5, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: 0.92 },
+              }, isOpen ? text : text.replace(/\s+/g, ' ').slice(0, 90) + (text.length > 90 ? ' …' : '')),
+          (isOpen || isEditing) ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 2 } },
             h('button', { style: btnSm, disabled: busy !== '', onClick: () => { setEditing(m.id); setEditText(text) } }, t('memEdit')),
             h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('pin', { action: 'update-memory', memoryId: m.id, pinned: m.pinned !== true }) }, m.pinned === true ? t('memUnpin') : t('memPin')),
             m.status === 'active'
               ? h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('stop', { action: 'bulk-set-memory-status', ids: [m.id], status: 'inactive' }) }, t('memStop'))
               : h('button', { style: btnSm, disabled: busy !== '', onClick: () => act('resume', { action: 'bulk-set-memory-status', ids: [m.id], status: 'active' }) }, t('memResume')),
-            h('button', { style: btnDanger, disabled: busy !== '', onClick: () => act('delete', { action: 'delete-memory', memoryId: m.id }) }, t('memDelete'))))
+            h('button', { style: btnDanger, disabled: busy !== '', onClick: () => act('delete', { action: 'delete-memory', memoryId: m.id }) }, t('memDelete'))) : null)
       }
 
       /* 注入源 */
@@ -1499,11 +1536,43 @@ window.__ModuleLoader__.load({
           h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('usage') }, t('memDiagUsage')),
           h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('cleanup') }, t('memDiagCleanup')),
           h('button', { style: btnSm, disabled: busy !== '', onClick: () => void runDiag('activity') }, t('memDiagActivity'))),
-        diag !== null
-          ? h('details', { style: { fontSize: 11 } },
-              h('summary', { style: { cursor: 'pointer', opacity: 0.75 } }, t('memDiagRaw') + ' (' + diagKind + ')'),
-              h('pre', { style: { ...styles.log, maxHeight: 260, marginTop: 6 } }, diagText.slice(0, 20000)))
-          : null)
+        (() => {
+          if (diag === null) return null
+          const line = (k, v) => h('div', { key: k, style: { display: 'flex', gap: 8, fontSize: 12 } },
+            h('span', { style: { minWidth: 90, opacity: 0.65 } }, k), h('span', null, v))
+          let body = null
+          if (diagKind === 'usage') {
+            const win = ['today', 'week', 'month', 'recent']
+            const label = { today: t('memDiagToday'), week: t('memDiagWeek'), month: t('memDiagMonth'), recent: t('memDiagRecent') }
+            body = h('div', { style: { display: 'grid', gap: 4 } },
+              win.map((k) => {
+                const w = diag?.[k]
+                if (!w) return null
+                const models = Array.isArray(w.models) ? w.models : []
+                const top = models.slice(0, 3).map((x) => (x.key || '?') + ' ' + Number(x.tokens || 0).toLocaleString()).join(' · ')
+                return line(label[k], Number(w.total || 0).toLocaleString() + (top ? '   (' + top + ')' : ''))
+              }))
+          } else if (diagKind === 'cleanup') {
+            const never = Array.isArray(diag?.neverRecalled) ? diag.neverRecalled : []
+            body = h('div', { style: { display: 'grid', gap: 4 } },
+              line(t('memDiagActive'), String(diag?.activeCount ?? '-')),
+              line(t('memDiagNeverRecalled'), String(never.length)),
+              never.slice(0, 6).map((x, i) => h('div', { key: i, style: { fontSize: 11, opacity: 0.75, paddingLeft: 12 } },
+                (x.directoryName || '-') + ' · ' + String(x.text ?? x.id ?? '').replace(/\s+/g, ' ').slice(0, 70))))
+          } else {
+            const items = Array.isArray(diag?.items) ? diag.items : []
+            body = items.length === 0
+              ? h('div', { style: styles.note }, t('memDiagEmpty'))
+              : h('div', { style: { display: 'grid', gap: 3 } },
+                  items.slice(0, 10).map((x, i) => h('div', { key: i, style: { fontSize: 11, opacity: 0.8 } },
+                    new Date(Number(x.createdAt ?? x.at ?? 0)).toLocaleString() + ' · ' + String(x.kind ?? x.summary ?? '').slice(0, 70))))
+          }
+          return h('div', { style: { display: 'grid', gap: 8, padding: 8, borderRadius: 8, background: 'color-mix(in srgb, currentColor 5%, transparent)' } },
+            body,
+            h('details', { style: { fontSize: 11 } },
+              h('summary', { style: { cursor: 'pointer', opacity: 0.6 } }, t('memDiagRaw') + ' (' + diagKind + ')'),
+              h('pre', { style: { ...styles.log, maxHeight: 240, marginTop: 6 } }, diagText.slice(0, 20000))))
+        })())
 
       return h('div', { style: { display: 'grid', gap: 10 } },
         h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
@@ -1524,7 +1593,30 @@ window.__ModuleLoader__.load({
           h('button', { style: btnSm, disabled: busy !== '', onClick: () => void load() }, t('memRefresh'))),
         list.length === 0
           ? h('div', { style: { ...styles.note, padding: '18px 0', textAlign: 'center' } }, t('memEmpty'))
-          : h('div', { style: { display: 'grid', gap: 8, maxHeight: 560, overflow: 'auto', paddingRight: 2 } }, list.map(rowOf)),
+          : h('div', { style: { display: 'grid', gap: 8 } }, pageList.map(rowOf)),
+        list.length > 0
+          ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, paddingTop: 2 } },
+              h('button', { style: btnSm, disabled: curPage <= 1, onClick: () => setPage(curPage - 1) }, t('memPagerPrev')),
+              h('span', { style: styles.note }, t('memPagerInfo').replace('{page}', String(curPage)).replace('{total}', String(totalPages))),
+              h('button', { style: btnSm, disabled: curPage >= totalPages, onClick: () => setPage(curPage + 1) }, t('memPagerNext')),
+              h('span', { style: { flex: 1 } }),
+              h('span', { style: styles.note }, t('memPagerSize')),
+              h('select', {
+                value: String(pageSize), style: styles.input,
+                onChange: (e) => { setPageSize(Number(e.target.value)); setPage(1) },
+              },
+                [10, 20, 50].map((n) => h('option', { key: n, value: String(n) }, String(n)))),
+              h('input', {
+                value: pageInput, placeholder: t('memPagerJump'), style: { ...styles.input, width: 64 },
+                onChange: (e) => setPageInput(e.target.value),
+                onKeyDown: (e) => {
+                  if (e.key !== 'Enter') return
+                  const n = Number(pageInput)
+                  if (Number.isFinite(n)) setPage(Math.min(Math.max(1, Math.trunc(n)), totalPages))
+                  setPageInput('')
+                },
+              }))
+          : null,
         h('div', { style: { display: 'grid', gap: 8 } },
           Panel('new', t('memNew'), newPanel),
           Panel('dirs', t('memDirsTitle'), dirsPanel),
