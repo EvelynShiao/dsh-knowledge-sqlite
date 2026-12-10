@@ -364,6 +364,19 @@ window.__ModuleLoader__.load({
       memTagsTitle: '标签管理',
       memTagNamePlaceholder: '新标签名称',
       memTagCreate: '新建标签',
+      memAdvTitle: '高级设置',
+      memAdvBehavior: '行为开关',
+      memAdvAutoDistill: '自动蒸馏（每轮结束提炼记忆）',
+      memAdvAllSessions: '全部会话默认启用 default 项目',
+      memAdvFirstTurn: '首轮按对话内容自动匹配项目',
+      memAdvWsBind: '工作区绑定',
+      memAdvWsBindHint: '开启后：只有绑定到当前工作区的项目会被启用，「全部会话启用 default」特权停用。绑定关系随 dsh-sync 同步。',
+      memAdvWsBindEnable: '启用工作区绑定（排他模式）',
+      memAdvDistillModel: '蒸馏模型覆盖',
+      memAdvDistillModelHint: '留空=跟随当前会话模型。填 provider 与 model 两项才生效；清空按钮可删除覆盖。',
+      memAdvCurrent: '当前值',
+      memAdvNotSet: '未设置（跟随会话模型）',
+      memAdvClear: '清空覆盖',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -519,6 +532,19 @@ window.__ModuleLoader__.load({
       memTagsTitle: 'Tags',
       memTagNamePlaceholder: 'New tag name',
       memTagCreate: 'Create tag',
+      memAdvTitle: 'Advanced',
+      memAdvBehavior: 'Behavior switches',
+      memAdvAutoDistill: 'Auto-distill (extract memory at turn end)',
+      memAdvAllSessions: 'All sessions enable the default project',
+      memAdvFirstTurn: 'Auto-match project on first turn',
+      memAdvWsBind: 'Workspace binding',
+      memAdvWsBindHint: 'When on: only projects bound to the current workspace are enabled; the all-sessions-default privilege is disabled. Binding syncs with dsh-sync.',
+      memAdvWsBindEnable: 'Enable workspace binding (exclusive mode)',
+      memAdvDistillModel: 'Distill model override',
+      memAdvDistillModelHint: 'Empty = follow the session model. Both provider and model are required. Clear removes the override.',
+      memAdvCurrent: 'Current',
+      memAdvNotSet: 'not set (follows session model)',
+      memAdvClear: 'Clear override',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1077,6 +1103,9 @@ window.__ModuleLoader__.load({
       const [dirEditName, setDirEditName] = useState('')
       const [newTagName, setNewTagName] = useState('')
       const [rsEdit, setRsEdit] = useState(null)
+      const [distillProv, setDistillProv] = useState(null)
+      const [distillModel, setDistillModel] = useState(null)
+      const [wsBind, setWsBind] = useState(null)
 
       const load = useCallback(async () => {
         try {
@@ -1084,6 +1113,11 @@ window.__ModuleLoader__.load({
           const r = await fetch('/dsh-session-kit/injection-sources')
           const d = await r.json().catch(() => ({}))
           if (d?.ok) setSources(d.value)
+          try {
+            const wr = await fetch('/dsh-session-kit/memory-workspace-binding')
+            const wd = await wr.json().catch(() => ({}))
+            if (wd?.ok) setWsBind(wd.value)
+          } catch { /* SK 路由不可用时用 snapshot 的值 */ }
           setErr('')
         } catch (e) { setErr(String(e?.message ?? e)) }
       }, [])
@@ -1091,6 +1125,19 @@ window.__ModuleLoader__.load({
 
       const act = async (tag, body) => {
         setBusy(tag); setErr('')
+        if (body?.action === '__wsbind') {
+          /* 工作区绑定是 SK 的路由（GET/POST /dsh-session-kit/memory-workspace-binding），
+             值仍存 memory.sqlite 的 memory_settings，两边读写同一处。 */
+          try {
+            const r = await fetch('/dsh-session-kit/memory-workspace-binding', {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: body.enabled === true }),
+            })
+            const d = await r.json().catch(() => ({}))
+            if (d?.ok) setWsBind(d.value); else setErr(d?.error ?? 'wsbind-failed')
+            await load()
+          } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy('') }
+          return
+        }
         try { await memoryCall(body); await load() }
         catch (e) { setErr(String(e?.message ?? e)) }
         finally { setBusy('') }
@@ -1302,6 +1349,74 @@ window.__ModuleLoader__.load({
             onClick: () => { if (!g.preset && busy === '') void act('tagstatus', { action: 'set-tag-status', tagId: g.id, status: g.status === 'active' ? 'inactive' : 'active' }) },
           }, g.name)))
 )
+      /* 高级设置（2026-12-11 补齐）：自动蒸馏 / 全库启用 / 首次自动匹配 /
+         工作区绑定 / 蒸馏模型覆盖。全部直接对应 snapshot 里的字段，改完刷新可见。 */
+      const bool = (value) => value === true
+      const toggle = (tag, label, checked, body) => h('label', { key: tag, style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, cursor: 'pointer' } },
+        h('input', {
+          type: 'checkbox', checked, disabled: busy !== '',
+          onChange: (e) => void act(tag, { ...body, enabled: e.target.checked }),
+        }), label)
+      const distillVal = distillProv !== null
+        ? { provider: distillProv, model: distillModel ?? '' }
+        : (snap?.distillModelOverride ?? null)
+      const advPanel = h('div', { style: { display: 'grid', gap: 10 } },
+        h('div', { style: { display: 'grid', gap: 6 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvBehavior')),
+          toggle('distill', t('memAdvAutoDistill'), bool(snap?.autoDistillEnabled), { action: 'set-auto-distill' }),
+          toggle('allSessions', t('memAdvAllSessions'), bool(snap?.allSessionsDirectoryEnabled), { action: 'set-all-sessions-enabled' }),
+          toggle('firstTurn', t('memAdvFirstTurn'), bool(snap?.firstTurnAutoMatchEnabled), { action: 'set-first-turn-auto-match' })),
+        h('div', { style: { display: 'grid', gap: 6 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvWsBind')),
+          h('div', { style: styles.note }, t('memAdvWsBindHint')),
+          toggle('wsBind', t('memAdvWsBindEnable'), bool(wsBind?.enabled ?? snap?.workspaceBindingEnabled), { action: '__wsbind' }),
+          Object.keys(wsBind?.map ?? snap?.workspaceBindingMap ?? {}).length > 0
+            ? h('div', { style: { display: 'grid', gap: 3, fontSize: 11, opacity: 0.75 } },
+                Object.entries(wsBind?.map ?? snap?.workspaceBindingMap ?? {}).map(([k, v]) =>
+                  h('div', { key: k }, k.split('/').slice(-2).join('/') + ' → ' + (Array.isArray(v) ? v.join('、') : String(v)))))
+            : null),
+        h('div', { style: { display: 'grid', gap: 6 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvDistillModel')),
+          h('div', { style: styles.note }, t('memAdvDistillModelHint')),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('input', {
+              value: distillProv ?? distillVal?.provider ?? '',
+              placeholder: 'provider',
+              onChange: (e) => {
+                const p = e.target.value
+                setDistillProv(p)
+                if (distillModel === null) setDistillModel(distillVal?.model ?? '')
+              },
+              style: { ...styles.input, width: 150 },
+            }),
+            h('input', {
+              value: distillModel ?? distillVal?.model ?? '',
+              placeholder: 'model',
+              onChange: (e) => {
+                setDistillModel(e.target.value)
+                if (distillProv === null) setDistillProv(distillVal?.provider ?? '')
+              },
+              style: { ...styles.input, flex: '1 1 200px' },
+            }),
+            h('button', {
+              style: btnSm, disabled: busy !== '',
+              onClick: async () => {
+                const p = (distillProv ?? distillVal?.provider ?? '').trim()
+                const m = (distillModel ?? distillVal?.model ?? '').trim()
+                await act('distillModel', { action: 'set-distill-model', modelSelection: p && m ? { provider: p, model: m } : null })
+                setDistillProv(null); setDistillModel(null)
+              },
+            }, t('memSave')),
+            h('button', {
+              style: btnSm, disabled: busy !== '',
+              onClick: async () => {
+                await act('distillModel', { action: 'set-distill-model', modelSelection: null })
+                setDistillProv(null); setDistillModel(null)
+              },
+            }, t('memAdvClear'))),
+          h('div', { style: styles.note },
+            t('memAdvCurrent') + ': ' + (distillVal ? distillVal.provider + ' / ' + distillVal.model : t('memAdvNotSet')))))
+
       return h('div', { style: { display: 'grid', gap: 10 } },
         h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
           h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
@@ -1327,7 +1442,8 @@ window.__ModuleLoader__.load({
           Panel('dirs', t('memDirsTitle'), dirsPanel),
           Panel('tags', t('memTagsTitle'), tagsPanel),
           Panel('sources', t('memSourcesTitle'), srcPanel),
-          Panel('recall', t('memRecallTitle'), recallPanel)))
+          Panel('recall', t('memRecallTitle'), recallPanel),
+          Panel('adv', t('memAdvTitle'), advPanel)))
     }
 
     function apply(ctx) {
