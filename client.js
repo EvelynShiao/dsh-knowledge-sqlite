@@ -383,6 +383,9 @@ window.__ModuleLoader__.load({
       memDiagCleanup: '清理候选',
       memDiagActivity: '最近活动',
       memDiagRaw: '原始返回',
+      memDirRemarkPlaceholder: '项目用途描述（会作为该项目的用途说明参与检索判断）',
+      memAdvDistillPick: '选择模型',
+      memAdvDistillPickProviderFirst: '先选 provider',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -557,6 +560,9 @@ window.__ModuleLoader__.load({
       memDiagCleanup: 'Cleanup candidates',
       memDiagActivity: 'Recent activity',
       memDiagRaw: 'Raw response',
+      memDirRemarkPlaceholder: 'Project purpose (used as the project description during retrieval)',
+      memAdvDistillPick: 'Pick model',
+      memAdvDistillPickProviderFirst: 'Pick a provider first',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1118,6 +1124,10 @@ window.__ModuleLoader__.load({
       const [distillProv, setDistillProv] = useState(null)
       const [distillModel, setDistillModel] = useState(null)
       const [wsBind, setWsBind] = useState(null)
+      const [dirEditRemark, setDirEditRemark] = useState('')
+      const [distillPick, setDistillPick] = useState(null)
+      const mctx = React.useContext(ModelContext)
+      const modelDir = useModelDirectory(mctx)
       const [diag, setDiag] = useState(null)
       const [diagKind, setDiagKind] = useState('')
 
@@ -1329,8 +1339,19 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'grid', gap: 6 } },
           dirs.map((d) => h('div', { key: d.id, style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' } },
             dirEditing === d.id
-              ? h('input', { value: dirEditName, onChange: (e) => setDirEditName(e.target.value), style: { ...styles.input, width: 150 } })
-              : h('span', { style: { minWidth: 90, fontWeight: 600 } }, d.name),
+              ? h('div', { style: { display: 'grid', gap: 6, flex: '1 1 260px' } },
+                  h('input', {
+                    value: dirEditName, onChange: (e) => setDirEditName(e.target.value),
+                    placeholder: t('memDirNamePlaceholder'), style: { ...styles.input, width: '100%' },
+                  }),
+                  h('textarea', {
+                    value: dirEditRemark, onChange: (e) => setDirEditRemark(e.target.value),
+                    rows: 3, placeholder: t('memDirRemarkPlaceholder'),
+                    style: { ...styles.input, width: '100%', fontFamily: 'inherit', resize: 'vertical', lineHeight: 1.5 },
+                  }))
+              : h('div', { style: { minWidth: 120, display: 'grid', gap: 2 } },
+                  h('span', { style: { fontWeight: 600 } }, d.name),
+                  d.remark ? h('span', { style: { ...styles.note, fontSize: 11 } }, String(d.remark).slice(0, 60) + (String(d.remark).length > 60 ? '…' : '')) : null),
             h('span', { style: styles.note }, String(Number(d.activeMemoryCount) || 0) + ' / ' + String(Number(d.memoryCount) || 0)),
             dirEditing === d.id
               ? h('button', {
@@ -1338,11 +1359,11 @@ window.__ModuleLoader__.load({
                   onClick: async () => {
                     const name = dirEditName.trim()
                     if (name === '') return
-                    await act('renamedir', { action: 'update-directory', directoryId: d.id, name })
+                    await act('renamedir', { action: 'update-directory', directoryId: d.id, name, remark: dirEditRemark })
                     setDirEditing('')
                   },
                 }, t('memSave'))
-              : h('button', { style: btnSm, disabled: busy !== '', onClick: () => { setDirEditing(d.id); setDirEditName(d.name) } }, t('memEdit')),
+              : h('button', { style: btnSm, disabled: busy !== '', onClick: () => { setDirEditing(d.id); setDirEditName(d.name); setDirEditRemark(String(d.remark ?? '')) } }, t('memEdit')),
             dirEditing === d.id
               ? h('button', { style: btnSm, onClick: () => setDirEditing('') }, t('memCancel'))
               : h('button', { style: btnDanger, disabled: busy !== '', onClick: () => act('delDir', { action: 'delete-directory', directoryId: d.id }) }, t('memDelete'))))))
@@ -1393,39 +1414,60 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvDistillModel')),
           h('div', { style: styles.note }, t('memAdvDistillModelHint')),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-            h('input', {
-              value: distillProv ?? distillVal?.provider ?? '',
-              placeholder: 'provider',
-              onChange: (e) => {
-                const p = e.target.value
-                setDistillProv(p)
-                if (distillModel === null) setDistillModel(distillVal?.model ?? '')
-              },
-              style: { ...styles.input, width: 150 },
-            }),
-            h('input', {
-              value: distillModel ?? distillVal?.model ?? '',
-              placeholder: 'model',
-              onChange: (e) => {
-                setDistillModel(e.target.value)
-                if (distillProv === null) setDistillProv(distillVal?.provider ?? '')
-              },
-              style: { ...styles.input, flex: '1 1 200px' },
-            }),
+            (() => {
+              /* 与查询扩展同一数据源：useModelDirectory(ctx) → groups[].models[]。
+                 有目录就用联动下拉；目录不可用（手机端/宿主未就绪）退回手输，不阻塞。 */
+              const groups = Array.isArray(modelDir?.groups) ? modelDir.groups : []
+              const cur = distillPick ?? distillVal ?? { provider: '', model: '' }
+              if (groups.length === 0) {
+                return [h('input', {
+                  key: 'p', value: distillProv ?? cur.provider ?? '', placeholder: 'provider', disabled: busy !== '',
+                  onChange: (e) => { setDistillProv(e.target.value); if (distillModel === null) setDistillModel(cur.model ?? '') },
+                  style: { ...styles.input, width: 150 },
+                }),
+                h('input', {
+                  key: 'm', value: distillModel ?? cur.model ?? '', placeholder: 'model', disabled: busy !== '',
+                  onChange: (e) => { setDistillModel(e.target.value); if (distillProv === null) setDistillProv(cur.provider ?? '') },
+                  style: { ...styles.input, flex: '1 1 200px' },
+                })]
+              }
+              const curGroup = groups.find((g) => g.id === cur.provider) ?? null
+              const models = Array.isArray(curGroup?.models) ? curGroup.models : []
+              return [
+                h('span', { key: 'lb', style: styles.note }, t('memAdvDistillPick')),
+                h('select', {
+                  key: 'p', value: cur.provider ?? '', disabled: busy !== '', style: styles.input,
+                  onChange: (e) => {
+                    const p = e.target.value
+                    const g = groups.find((x) => x.id === p)
+                    const first = Array.isArray(g?.models) ? String(g.models[0]?.id ?? '') : ''
+                    setDistillPick({ provider: p, model: first })
+                  },
+                },
+                  h('option', { value: '' }, '— provider —'),
+                  groups.map((g) => h('option', { key: g.id, value: g.id }, g.name || g.id))),
+                h('select', {
+                  key: 'm', value: cur.model ?? '', disabled: busy !== '' || models.length === 0, style: { ...styles.input, flex: '1 1 180px' },
+                  onChange: (e) => setDistillPick({ provider: cur.provider ?? '', model: e.target.value }),
+                },
+                  models.length === 0 ? h('option', { value: '' }, t('memAdvDistillPickProviderFirst')) : null,
+                  models.map((m) => h('option', { key: m.id, value: m.id }, m.name || m.id))),
+              ]
+            })(),
             h('button', {
               style: btnSm, disabled: busy !== '',
               onClick: async () => {
-                const p = (distillProv ?? distillVal?.provider ?? '').trim()
-                const m = (distillModel ?? distillVal?.model ?? '').trim()
+                const p = (distillPick?.provider ?? distillProv ?? distillVal?.provider ?? '').trim()
+                const m = (distillPick?.model ?? distillModel ?? distillVal?.model ?? '').trim()
                 await act('distillModel', { action: 'set-distill-model', modelSelection: p && m ? { provider: p, model: m } : null })
-                setDistillProv(null); setDistillModel(null)
+                setDistillProv(null); setDistillModel(null); setDistillPick(null)
               },
             }, t('memSave')),
             h('button', {
               style: btnSm, disabled: busy !== '',
               onClick: async () => {
                 await act('distillModel', { action: 'set-distill-model', modelSelection: null })
-                setDistillProv(null); setDistillModel(null)
+                setDistillProv(null); setDistillModel(null); setDistillPick(null)
               },
             }, t('memAdvClear'))),
           h('div', { style: styles.note },
