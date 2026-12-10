@@ -359,6 +359,8 @@ window.__ModuleLoader__.load({
       memRecallSeg3: '段3 混合',
       memRecallSeg4: '段4 兜底（自动）',
       memRecallApply: '应用',
+      memDirNamePlaceholder: '新记忆项目名称',
+      memDirCreate: '新建项目',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -509,6 +511,8 @@ window.__ModuleLoader__.load({
       memRecallSeg3: 'Seg3 mixed',
       memRecallSeg4: 'Seg4 fallback (auto)',
       memRecallApply: 'Apply',
+      memDirNamePlaceholder: 'New project name',
+      memDirCreate: 'Create project',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1058,6 +1062,7 @@ window.__ModuleLoader__.load({
       const [showInactive, setShowInactive] = useState(false)
       const [sources, setSources] = useState(null)
       const [rsEdit, setRsEdit] = useState(null)
+      const [newDirName, setNewDirName] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -1295,6 +1300,21 @@ window.__ModuleLoader__.load({
               style: { ...styles.input, flex: '1 1 160px' },
             }),
             h('button', { style: styles.btn, disabled: busy !== '' || draft.trim() === '', onClick: () => void submitDraft() }, t('memCreate')))),
+        h('div', { style: cell },
+          h('input', {
+            value: newDirName,
+            onChange: (e) => setNewDirName(e.target.value),
+            placeholder: t('memDirNamePlaceholder'),
+            style: { ...styles.input, flex: '1 1 140px' },
+          }),
+          h('button', {
+            style: styles.btn,
+            disabled: busy !== '' || newDirName.trim() === '',
+            onClick: async () => {
+              await act('newdir', { action: 'create-directory', name: newDirName.trim() })
+              setNewDirName('')
+            },
+          }, t('memDirCreate'))),
         list.length === 0
           ? h('div', { style: styles.note }, t('memEmpty'))
           : h('div', { style: { display: 'grid', gap: 8, maxHeight: 520, overflow: 'auto' } }, rows))
