@@ -398,6 +398,21 @@ window.__ModuleLoader__.load({
       memDiagActive: '活跃记忆',
       memDiagNeverRecalled: '从未被召回',
       memDiagEmpty: '暂无活动记录。',
+      memWsKeyPlaceholder: '工作区路径（如 …/.dsh/work/作文）',
+      memWsPickDir: '选项目',
+      memWsAdd: '添加绑定',
+      memWsEmpty: '还没有绑定。开排他模式前建议先绑好，否则该工作区不会启用任何项目。',
+      memWsNeedBoth: '要同时填工作区路径和选项目。',
+      memWsDuplicate: '这个绑定已存在。',
+      memSessionBindTitle: '会话目录绑定',
+      memSessionBindHint: '把某个会话钉到指定记忆项目，覆盖首轮自动匹配的结果。',
+      memSessionBindPlaceholder: '会话 id（session-…）',
+      memBind: '绑定',
+      memUnbind: '解除',
+      memBindNeedBoth: '会话 id 和项目都要选。',
+      memMergeTitle: '已选 {n} 条',
+      memMergeToFirst: '合并到第一条（其余停用）',
+      memMergeClear: '取消选择',
       memTitle: '第一层 · 长期记忆管理',
       memDesc: '直接管理记忆库（memory.sqlite）：按项目筛选、搜索、新建、编辑、固定、停用、删除。全程实时生效，不走模型。',
       memAllDirs: '全部项目',
@@ -587,6 +602,21 @@ window.__ModuleLoader__.load({
       memDiagActive: 'Active',
       memDiagNeverRecalled: 'never recalled',
       memDiagEmpty: 'No activity records.',
+      memWsKeyPlaceholder: 'Workspace path (e.g. …/.dsh/work/作文)',
+      memWsPickDir: 'Pick project',
+      memWsAdd: 'Add binding',
+      memWsEmpty: 'No bindings yet. Bind before enabling exclusive mode.',
+      memWsNeedBoth: 'Both workspace path and project are required.',
+      memWsDuplicate: 'This binding already exists.',
+      memSessionBindTitle: 'Session → project binding',
+      memSessionBindHint: 'Pin a session to a memory project, overriding first-turn auto-match.',
+      memSessionBindPlaceholder: 'Session id (session-…)',
+      memBind: 'Bind',
+      memUnbind: 'Unbind',
+      memBindNeedBoth: 'Session id and project are both required.',
+      memMergeTitle: '{n} selected',
+      memMergeToFirst: 'Merge into the first one (others stopped)',
+      memMergeClear: 'Clear selection',
       memTitle: 'Layer 1 · Long-term memory',
       memDesc: 'Manage the memory store (memory.sqlite) directly: filter by project, search, create, edit, pin, stop, delete. Changes take effect immediately.',
       memAllDirs: 'All projects',
@@ -1158,6 +1188,11 @@ window.__ModuleLoader__.load({
       const [pageSize, setPageSize] = useState(10)
       const [pageInput, setPageInput] = useState('')
       const [expanded, setExpanded] = useState('')
+      const [wsKeyInput, setWsKeyInput] = useState('')
+      const [wsDirPick, setWsDirPick] = useState('')
+      const [selected, setSelected] = useState([])
+      const [bindSession, setBindSession] = useState('')
+      const [bindDir, setBindDir] = useState('')
 
       const load = useCallback(async () => {
         try {
@@ -1212,14 +1247,14 @@ window.__ModuleLoader__.load({
       const pageList = list.slice((curPage - 1) * pageSize, curPage * pageSize)
 
       /* ── 视觉常量 ── */
-      const chip = { fontSize: 11, padding: '1px 7px', borderRadius: 999, border: '1px solid color-mix(in srgb, currentColor 22%, transparent)', opacity: 0.85, whiteSpace: 'nowrap' }
+      const chip = { fontSize: 10.5, lineHeight: '16px', padding: '0 6px', borderRadius: 999, border: '1px solid color-mix(in srgb, currentColor 18%, transparent)', opacity: 0.8, whiteSpace: 'nowrap' }
       const badgeActive = { ...chip, borderColor: 'var(--dsw-alias-state-success-primary, #12a150)', color: 'var(--dsw-alias-state-success-primary, #12a150)' }
       const badgeOff = { ...chip, opacity: 0.5 }
-      const card = { border: '1px solid color-mix(in srgb, currentColor 14%, transparent)', borderRadius: 10, padding: 12, display: 'grid', gap: 8, background: 'color-mix(in srgb, currentColor 2%, transparent)' }
+      const card = { border: '1px solid color-mix(in srgb, currentColor 11%, transparent)', borderRadius: 10, padding: '10px 12px', display: 'grid', gap: 7, background: 'color-mix(in srgb, currentColor 2.5%, transparent)' }
       const btnSm = { ...styles.btn, padding: '3px 10px', fontSize: 12 }
       const btnDanger = { ...btnSm, borderColor: 'var(--dsw-alias-state-error-primary, #d33)', color: 'var(--dsw-alias-state-error-primary, #d33)' }
       const panel = { border: '1px solid color-mix(in srgb, currentColor 16%, transparent)', borderRadius: 10, overflow: 'hidden' }
-      const panelHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, background: 'color-mix(in srgb, currentColor 4%, transparent)' }
+      const panelHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, borderLeft: '3px solid color-mix(in srgb, currentColor 22%, transparent)' }
       const panelBody = { display: 'grid', gap: 8, padding: 12 }
 
       const Panel = (key, title, children) => h('div', { key, style: panel },
@@ -1239,6 +1274,16 @@ window.__ModuleLoader__.load({
             style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', cursor: 'pointer' },
             onClick: () => { if (!isEditing) setExpanded(isOpen ? '' : m.id) },
           },
+            h('input', {
+              type: 'checkbox',
+              checked: selected.includes(m.id),
+              onClick: (e) => e.stopPropagation(),
+              onChange: (e) => {
+                const on = e.target.checked
+                setSelected((prev) => on ? [...prev, m.id] : prev.filter((x) => x !== m.id))
+              },
+              style: { margin: 0, flex: 'none' },
+            }),
             h('span', { style: { opacity: 0.5, transition: 'transform .12s', transform: isOpen ? 'rotate(90deg)' : 'none', display: 'inline-block' } }, '▸'),
             h('span', { style: m.status === 'active' ? badgeActive : badgeOff }, m.status === 'active' ? t('memActive') : t('memInactive')),
             m.pinned === true ? h('span', { style: badgeActive }, '★ ' + t('memPinned')) : null,
@@ -1273,6 +1318,46 @@ window.__ModuleLoader__.load({
       }
 
       /* 注入源 */
+      /* ── 工作区绑定（2026-12-11）：map = { 工作区key: [项目名...] } ──
+         定义必须早于 advPanel（面板构建时就会引用，晚定义会 TDZ 崩）。 */
+      const wsMap = wsBind?.map ?? snap?.workspaceBindingMap ?? {}
+      const saveWsMap = async (nextMap) => {
+        setBusy('wsmap'); setErr('')
+        try {
+          const r = await fetch('/dsh-session-kit/memory-workspace-binding', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled: wsBind?.enabled ?? snap?.workspaceBindingEnabled ?? false, map: nextMap }),
+          })
+          const d = await r.json().catch(() => ({}))
+          if (d?.ok) setWsBind(d.value); else setErr(d?.error ?? 'wsbind-failed')
+          await load()
+        } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const wsAddBinding = async () => {
+        const key = wsKeyInput.trim()
+        const dirName = wsDirPick || (dirs[0]?.name ?? '')
+        if (key === '' || dirName === '') { setErr(t('memWsNeedBoth')); return }
+        const cur = Array.isArray(wsMap[key]) ? wsMap[key] : []
+        if (cur.includes(dirName)) { setErr(t('memWsDuplicate')); return }
+        await saveWsMap({ ...wsMap, [key]: [...cur, dirName] })
+        setWsKeyInput('')
+      }
+      const wsRemoveBinding = async (key, dirName) => {
+        const rest = (Array.isArray(wsMap[key]) ? wsMap[key] : []).filter((x) => x !== dirName)
+        const next = { ...wsMap }
+        if (rest.length === 0) delete next[key]; else next[key] = rest
+        await saveWsMap(next)
+      }
+
+      /* ── 会话目录绑定（2026-12-11）：手工把会话钉到某个记忆项目 ── */
+      const bindSessionToDir = async (enabled) => {
+        const sid = bindSession.trim()
+        const dirId = bindDir || (dirs[0]?.id ?? '')
+        if (sid === '' || dirId === '') { setErr(t('memBindNeedBoth')); return }
+        await act('sessionBind', { action: 'set-session-directory', sessionId: sid, directoryId: dirId, enabled })
+        if (enabled) setBindSession('')
+      }
+
       const srcPanel = sources === null
         ? h('div', { style: styles.note }, t('memSourcesUnavailable'))
         : h('div', { style: { display: 'grid', gap: 8 } },
@@ -1442,11 +1527,25 @@ window.__ModuleLoader__.load({
           h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvWsBind')),
           h('div', { style: styles.note }, t('memAdvWsBindHint')),
           toggle('wsBind', t('memAdvWsBindEnable'), bool(wsBind?.enabled ?? snap?.workspaceBindingEnabled), { action: '__wsbind' }),
-          Object.keys(wsBind?.map ?? snap?.workspaceBindingMap ?? {}).length > 0
-            ? h('div', { style: { display: 'grid', gap: 3, fontSize: 11, opacity: 0.75 } },
-                Object.entries(wsBind?.map ?? snap?.workspaceBindingMap ?? {}).map(([k, v]) =>
-                  h('div', { key: k }, k.split('/').slice(-2).join('/') + ' → ' + (Array.isArray(v) ? v.join('、') : String(v)))))
-            : null),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('input', {
+              value: wsKeyInput, onChange: (e) => setWsKeyInput(e.target.value),
+              placeholder: t('memWsKeyPlaceholder'), style: { ...styles.input, flex: '1 1 200px' },
+            }),
+            h('select', { value: wsDirPick, onChange: (e) => setWsDirPick(e.target.value), style: styles.input },
+              h('option', { value: '' }, t('memWsPickDir')),
+              dirs.map((d) => h('option', { key: d.id, value: d.name }, d.name))),
+            h('button', { style: btnSm, disabled: busy !== '', onClick: () => void wsAddBinding() }, t('memWsAdd'))),
+          Object.keys(wsMap).length > 0
+            ? h('div', { style: { display: 'grid', gap: 4 } },
+                Object.entries(wsMap).flatMap(([k, v]) =>
+                  (Array.isArray(v) ? v : []).map((dirName) => h('div', {
+                    key: k + '|' + dirName,
+                    style: { display: 'flex', gap: 8, alignItems: 'center', fontSize: 11.5 },
+                  },
+                    h('span', { style: { flex: '1 1 auto', opacity: 0.8 } }, k.split('/').slice(-2).join('/') + ' → ' + dirName),
+                    h('button', { style: { ...btnSm, padding: '1px 8px', fontSize: 11 }, disabled: busy !== '', onClick: () => void wsRemoveBinding(k, dirName) }, t('memDelete'))))))
+            : h('div', { style: styles.note }, t('memWsEmpty'))),
         h('div', { style: { display: 'grid', gap: 6 } },
           h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memAdvDistillModel')),
           h('div', { style: styles.note }, t('memAdvDistillModelHint')),
@@ -1508,7 +1607,20 @@ window.__ModuleLoader__.load({
               },
             }, t('memAdvClear'))),
           h('div', { style: styles.note },
-            t('memAdvCurrent') + ': ' + (distillVal ? distillVal.provider + ' / ' + distillVal.model : t('memAdvNotSet')))))
+            t('memAdvCurrent') + ': ' + (distillVal ? distillVal.provider + ' / ' + distillVal.model : t('memAdvNotSet')))),
+        h('div', { style: { display: 'grid', gap: 6, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', paddingTop: 8 } },
+          h('div', { style: { fontSize: 12, fontWeight: 600 } }, t('memSessionBindTitle')),
+          h('div', { style: styles.note }, t('memSessionBindHint')),
+          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            h('input', {
+              value: bindSession, onChange: (e) => setBindSession(e.target.value),
+              placeholder: t('memSessionBindPlaceholder'), style: { ...styles.input, flex: '1 1 240px' },
+            }),
+            h('select', { value: bindDir, onChange: (e) => setBindDir(e.target.value), style: styles.input },
+              h('option', { value: '' }, t('memWsPickDir')),
+              dirs.map((d) => h('option', { key: d.id, value: d.id }, d.name))),
+            h('button', { style: btnSm, disabled: busy !== '', onClick: () => void bindSessionToDir(true) }, t('memBind')),
+            h('button', { style: btnSm, disabled: busy !== '', onClick: () => void bindSessionToDir(false) }, t('memUnbind')))))
 
       /* 运行状态（2026-12-11）：三个只读诊断，点按钮才发请求。
          返回结构不固定，统一按「键值摘要 + 原始 JSON 折叠」展示，不猜字段。 */
@@ -1575,7 +1687,7 @@ window.__ModuleLoader__.load({
         })())
 
       return h('div', { style: { display: 'grid', gap: 10 } },
-        h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } },
+        h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', paddingBottom: 8, borderBottom: '1px solid color-mix(in srgb, currentColor 10%, transparent)' } },
           h('div', { style: { fontWeight: 700, fontSize: 14 } }, t('memTitle')),
           h('span', { style: styles.note }, t('memStat')
             .replace('{n}', String(list.length))
@@ -1594,6 +1706,18 @@ window.__ModuleLoader__.load({
         list.length === 0
           ? h('div', { style: { ...styles.note, padding: '18px 0', textAlign: 'center' } }, t('memEmpty'))
           : h('div', { style: { display: 'grid', gap: 8 } }, pageList.map(rowOf)),
+        selected.length > 0
+          ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, padding: 8, borderRadius: 8, background: 'color-mix(in srgb, currentColor 6%, transparent)' } },
+              h('span', null, t('memMergeTitle').replace('{n}', String(selected.length))),
+              h('button', {
+                style: btnSm, disabled: busy !== '' || selected.length < 2,
+                onClick: async () => {
+                  await act('merge', { action: 'supersede-memories', keepId: selected[0], ids: selected })
+                  setSelected([])
+                },
+              }, t('memMergeToFirst')),
+              h('button', { style: btnSm, onClick: () => setSelected([]) }, t('memMergeClear')))
+          : null,
         list.length > 0
           ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, paddingTop: 2 } },
               h('button', { style: btnSm, disabled: curPage <= 1, onClick: () => setPage(curPage - 1) }, t('memPagerPrev')),
