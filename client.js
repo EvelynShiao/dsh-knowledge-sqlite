@@ -304,6 +304,15 @@ window.__ModuleLoader__.load({
 
     /* ── 样式：注入一次（与蒸馏链条卡同款外观，类名加 dsh-chain- 前缀避免撞宿主）── */
     const CHAIN_EDITOR_CSS = `
+/* 折叠行（照抄 dsh-session-kit 的 dsk-fold 系列，2026-12-11）
+   标题前 ▸/▾，右侧「展开/收起」outline 按钮；desc 展开时才显示。 */
+.dsk-fold { display: flex; flex-direction: column; }
+.dsk-fold-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 0.5px solid var(--dsh-color-border, rgba(128,128,128,0.28)); flex-wrap: wrap; }
+.dsk-fold-text { min-width: 0; flex: 1 1 auto; }
+.dsk-fold-title { font-size: 14px; line-height: 20px; color: var(--dsw-alias-label-primary); }
+.dsk-fold-hint { display: block; margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); opacity: 0.72; }
+.dsk-fold-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 14px; }
+
 .dsh-chain-editor { display: flex; flex-direction: column; gap: 10px; }
 .dsh-chain-item { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-base); }
 .dsh-chain-item-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -829,7 +838,15 @@ memoryNoDirectories: '暂无项目，请先新建项目后再持久化记忆。'
 memoryStoreRequiresActive: '存储前请先把该临时记忆设为激活。',
 
       memCardSk: '记忆管理（完整版）',
-}
+
+      foldExpand: '展开',
+      foldCollapse: '收起',
+
+      memCardVecDesc: '向量语义检索运行时与模型状态；缺失时自动降级纯词法，不影响使用。',
+      memCardModelDesc: '查询扩展用的模型链：按顺序尝试，失败自动换下一个。',
+      memCardPromptDesc: '三层工具的描述文案，决定模型什么时候想起该用哪一层。',
+      memCardHealthDesc: '一次体检三层：记忆 / 条目 / 档案，全程只读。',
+      memCardSkDesc: '完整版记忆管理（项目、标签、条目、注入源、蒸馏、梦境审批）。',}
     const en = {
       label: 'Knowledge base',
       memSourcesTitle: 'Injection sources (per turn)',
@@ -1317,7 +1334,15 @@ memoryNoDirectories: 'No project names yet. Create one before persisting memorie
 memoryStoreRequiresActive: 'Activate this temporary memory before storing it.',
 
       memCardSk: 'Memory manager (full)',
-}
+
+      foldExpand: 'Expand',
+      foldCollapse: 'Collapse',
+
+      memCardVecDesc: 'Vector runtime and model status; falls back to lexical search if missing.',
+      memCardModelDesc: 'Model chain for query expansion; tried in order on failure.',
+      memCardPromptDesc: 'Tool descriptions for the three layers.',
+      memCardHealthDesc: 'Read-only health check across all three layers.',
+      memCardSkDesc: 'Full memory manager (projects, tags, items, injection sources, distill, dream).',}
     let t = (key, vars) => {
       let out = zh[key] ?? key
       if (vars) for (const [k, v] of Object.entries(vars)) out = out.split('{' + k + '}').join(String(v))
@@ -1738,42 +1763,23 @@ memoryStoreRequiresActive: 'Activate this temporary memory before storing it.',
       }))
     }
 
-    /* 卡片级折叠（2026-12-11）：学 SK 弹窗的交互——三角在左、整行可点、收起时显示摘要。
-       默认展开状态由调用方传 defaultOpen；状态只存组件内（不落盘，避免多端不一致）。 */
-    /* SK 记忆管理卡（2026-12-11）：把 MemoryManagementDialog 包成卡片内嵌形态。
-       SK 原版是弹窗（open/onClose），这里恒 open、onClose 空实现——卡片本身就是容器。
-       找不到的 props（updateSidebarEntries / pickDirectory / getModelSelection）给安全默认值。 */
-    function SkMemoryCard({ ctx }) {
-      return h(MemoryManagementDialog, {
-        open: true,
-        t,
-        sessionId: '',
-        getSessionTitle: () => '',
-        getCurrentUserMessage: () => '',
-        getModelSelection: () => null,
-        getModelDirectory: () => null,
-        updateSidebarEntries: () => undefined,
-        pickDirectory: () => ctx?.get?.('uiWorkspace')?.pickDirectory?.(),
-        onClose: () => undefined,
-      })
-    }
-
+    /** 折叠行（2026-12-11 照抄 dsh-session-kit 的 SettingInlineFold）：
+     *  标题前缀 ▸/▾，右侧「展开/收起」outline 按钮，desc 展开时才显示。 */
     function Collapsible(props) {
-      const { title, summary, defaultOpen, children } = props
-      const [open, setOpen] = React.useState(defaultOpen === true)
-      const head = {
-        display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px',
-        cursor: 'pointer', fontSize: 13, fontWeight: 600, borderRadius: 10,
-        border: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
-        borderLeft: '3px solid color-mix(in srgb, currentColor 26%, transparent)',
-        userSelect: 'none',
-      }
-      return h('div', { style: { display: 'grid', gap: open ? 12 : 0 } },
-        h('div', { style: head, onClick: () => setOpen(!open) },
-          h(Chevron, { open, size: 17 }),
-          h('span', { style: { flex: '1 1 auto' } }, title),
-          !open && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
-        open ? h('div', { style: { paddingLeft: 2 } }, children) : null)
+      const { title, desc, defaultOpen, children } = props
+      const [open, setOpen] = useState(defaultOpen === true)
+      return h('div', { className: 'dsk-fold' },
+        h('div', { className: 'dsk-fold-row' },
+          h('div', { className: 'dsk-fold-text' },
+            h('div', {
+              className: 'dsk-fold-title',
+              style: { cursor: 'pointer' },
+              onClick: () => setOpen((v) => !v),
+            }, `${open ? '▾' : '▸'} ${title}`),
+            open && desc ? h('small', { className: 'dsk-fold-hint' }, desc) : null),
+          h(primitives.Button, { variant: 'outline', onClick: () => setOpen((v) => !v) },
+            open ? t('foldCollapse') : t('foldExpand'))),
+        open ? h('div', { className: 'dsk-fold-body' }, children) : null)
     }
 
     function MemoryCard() {
@@ -1879,12 +1885,22 @@ memoryStoreRequiresActive: 'Activate this temporary memory before storing it.',
       const panelHead = { display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, borderLeft: '3px solid color-mix(in srgb, currentColor 22%, transparent)' }
       const panelBody = { display: 'grid', gap: 8, padding: 12 }
 
-      const Panel = (key, title, children, summary) => h('div', { key, style: panel },
-        h('div', { style: panelHead, onClick: () => setOpenPanel(openPanel === key ? '' : key) },
-          h(Chevron, { open: openPanel === key, size: 15 }),
-          h('span', { style: { flex: '1 1 auto' } }, title),
-          openPanel !== key && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
-        openPanel === key ? h('div', { style: panelBody }, children) : null)
+      /** 分区折叠行（照抄 SK）：标题带 ▸/▾，右侧「展开/收起」按钮，收起时标题下显示摘要。 */
+      const Panel = (key, title, children, summary) => {
+        const isOpen = openPanel === key
+        return h('div', { key, className: 'dsk-fold' },
+          h('div', { className: 'dsk-fold-row' },
+            h('div', { className: 'dsk-fold-text' },
+              h('div', {
+                className: 'dsk-fold-title',
+                style: { cursor: 'pointer' },
+                onClick: () => setOpenPanel(isOpen ? '' : key),
+              }, `${isOpen ? '▾' : '▸'} ${title}`),
+              !isOpen && summary ? h('small', { className: 'dsk-fold-hint' }, summary) : null),
+            h(primitives.Button, { variant: 'outline', onClick: () => setOpenPanel(isOpen ? '' : key) },
+              isOpen ? t('foldCollapse') : t('foldExpand'))),
+          isOpen ? h('div', { className: 'dsk-fold-body' }, children) : null)
+      }
 
       /* 记忆卡片 */
       const rowOf = (m) => {
@@ -5757,12 +5773,12 @@ memoryStoreRequiresActive: 'Activate this temporary memory before storing it.',
         locale: NS,
         label: () => t('label'),
       }, () => h(ModelContext.Provider, { value: applyCtx }, h('div', { style: { display: 'grid', gap: 10 } },
-        h(Collapsible, { title: t('memCardMemory'), defaultOpen: true }, h(MemoryCard)),
-        h(Collapsible, { title: t('memCardVec') }, h(VecCard)),
-        h(Collapsible, { title: t('memCardModel') }, h(ModelCard)),
-        h(Collapsible, { title: t('memCardPrompt') }, h(PromptCard)),
-        h(Collapsible, { title: t('memCardSk') }, h(SkMemoryCard, { ctx: applyCtx })),
-        h(Collapsible, { title: t('memCardHealth') }, h(HealthCard))))))
+        h(Collapsible, { title: t('memCardMemory'), desc: t('memDesc'), defaultOpen: true }, h(MemoryCard)),
+        h(Collapsible, { title: t('memCardVec'), desc: t('memCardVecDesc') }, h(VecCard)),
+        h(Collapsible, { title: t('memCardModel'), desc: t('memCardModelDesc') }, h(ModelCard)),
+        h(Collapsible, { title: t('memCardPrompt'), desc: t('memCardPromptDesc') }, h(PromptCard)),
+        h(Collapsible, { title: t('memCardSk'), desc: t('memCardSkDesc') }, h(SkMemoryCard, { ctx: applyCtx })),
+        h(Collapsible, { title: t('memCardHealth'), desc: t('memCardHealthDesc') }, h(HealthCard))))))
     }
     exports.apply = apply
     // shell 的 ModuleLoader 按本 bundle 导出的 inject 给 apply 的 ctx 挂服务（OFM/webin 同款）；
