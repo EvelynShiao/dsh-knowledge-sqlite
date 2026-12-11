@@ -1168,6 +1168,20 @@ window.__ModuleLoader__.load({
       return data?.value ?? data
     }
 
+    /* 折叠箭头（2026-12-11）：照抄 SK —— SVG chevron 右箭头，展开时 rotate(270deg) 变下箭头，
+       transition .16s，颜色取 tertiary label。之前用文本三角 ▸ 观感和 SK 差很远。 */
+    const CHEVRON_STYLE = { color: 'var(--dsw-alias-label-tertiary)', flex: 'none', transition: 'transform .16s' }
+    function Chevron({ open, size = 16 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24',
+        style: { ...CHEVRON_STYLE, transform: open ? 'rotate(270deg)' : 'none' },
+        'aria-hidden': 'true',
+      }, h('path', {
+        d: 'M9 5l7 7-7 7', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+      }))
+    }
+
     /* 卡片级折叠（2026-12-11）：学 SK 弹窗的交互——三角在左、整行可点、收起时显示摘要。
        默认展开状态由调用方传 defaultOpen；状态只存组件内（不落盘，避免多端不一致）。 */
     function Collapsible(props) {
@@ -1182,7 +1196,7 @@ window.__ModuleLoader__.load({
       }
       return h('div', { style: { display: 'grid', gap: open ? 12 : 0 } },
         h('div', { style: head, onClick: () => setOpen(!open) },
-          h('span', { style: { opacity: 0.55, width: 12, display: 'inline-block', transition: 'transform .12s', transform: open ? 'rotate(90deg)' : 'none' } }, '▸'),
+          h(Chevron, { open, size: 17 }),
           h('span', { style: { flex: '1 1 auto' } }, title),
           !open && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
         open ? h('div', { style: { paddingLeft: 2 } }, children) : null)
@@ -1293,7 +1307,7 @@ window.__ModuleLoader__.load({
 
       const Panel = (key, title, children, summary) => h('div', { key, style: panel },
         h('div', { style: panelHead, onClick: () => setOpenPanel(openPanel === key ? '' : key) },
-          h('span', { style: { opacity: 0.55, width: 12, display: 'inline-block', transform: openPanel === key ? 'rotate(90deg)' : 'none', transition: 'transform .12s' } }, '▸'),
+          h(Chevron, { open: openPanel === key, size: 15 }),
           h('span', { style: { flex: '1 1 auto' } }, title),
           openPanel !== key && summary ? h('span', { style: { fontSize: 11, fontWeight: 400, opacity: 0.6 } }, summary) : null),
         openPanel === key ? h('div', { style: panelBody }, children) : null)
@@ -1319,7 +1333,7 @@ window.__ModuleLoader__.load({
               },
               style: { margin: 0, flex: 'none' },
             }),
-            h('span', { style: { opacity: 0.5, transition: 'transform .12s', transform: isOpen ? 'rotate(90deg)' : 'none', display: 'inline-block' } }, '▸'),
+            h(Chevron, { open: isOpen, size: 14 }),
             h('span', { style: m.status === 'active' ? badgeActive : badgeOff }, m.status === 'active' ? t('memActive') : t('memInactive')),
             m.pinned === true ? h('span', { style: badgeActive }, '★ ' + t('memPinned')) : null,
             h('span', { style: chip }, m.directoryName ?? '-'),
